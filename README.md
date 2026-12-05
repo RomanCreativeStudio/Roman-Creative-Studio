@@ -69,9 +69,10 @@ Start here: [docs/AuditReport.md](docs/AuditReport.md)
 
 ## Tech Stack
 
-- **Hosting:** GitHub Pages (main branch root, custom domain via CNAME)
+- **Production hosting:** Cloudflare (owner-confirmed; project, origin and deployment settings pending independent verification)
+- **Source control:** GitHub; legacy GitHub Pages references are historical or unverified, not authoritative deployment instructions.
 - **Domain:** romancreativestudio.co
 - **Stack:** Vanilla HTML · CSS Custom Properties · Vanilla JS
 - **Design System:** 4-layer CSS architecture — `tokens.css` → `base.css` → `layout.css` → `components.css`
-- **No build system** — source files deploy directly; `.nojekyll` bypasses Jekyll processing
+- **No build system** — static source; confirm Cloudflare deployment directory and exclusions before changing deployment. `.nojekyll` is retained for legacy compatibility.
 - **Brand colors:** Charcoal `#0C0E11` · Dark `#1B1E23` · Gold `#D4AF37` · Warm white `#F0EFE9`
