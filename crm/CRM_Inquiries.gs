@@ -17,6 +17,8 @@
  *     or Client is a manual owner decision.
  *   - Idempotent: a repeated Submission ID is acknowledged, not duplicated.
  *   - Spreadsheet formula injection is neutralised (=, +, -, @ prefixes).
+ *   - "Marketing Consent" covers EMAIL only. "SMS Consent" is always
+ *     "No (not collected)": no website form asks for text-message consent.
  *   - Optional owner notification (Script Property INQUIRY_NOTIFY_EMAIL)
  *     goes ONLY to the owner's own address; nothing is ever sent to the
  *     person who submitted the form.
@@ -29,7 +31,7 @@ const INQUIRY_HEADERS = [
   'Email', 'Phone', 'Organization', 'Org Type', 'Budget', 'Website',
   'Message / Goal', 'Preferred Date', 'Preferred Time', 'Time Zone',
   'Marketing Consent', 'Consent Text', 'Consent Version', 'Consent Recorded',
-  'Source Page', 'Owner Notes'
+  'Source Page', 'Owner Notes', 'SMS Consent'
 ];
 const INQUIRY_TYPES = ['contact', 'booking', 'newsletter'];
 
@@ -126,7 +128,9 @@ function recordInquiry_(r) {
       r.budget, r.website, r.type === 'booking' ? r.goal : r.message,
       r.preferredDate, r.preferredTime, r.timezone,
       consent.marketing ? 'Yes' : 'No', consent.marketingText, consent.version,
-      consent.recordedAt, r.sourcePage, ''
+      consent.recordedAt, r.sourcePage, '',
+      // Email marketing consent never implies SMS consent; no form collects it.
+      consent.sms === true ? 'Yes' : 'No (not collected)'
     ].map(inquirySafeCell_);
     sheet.appendRow(row);
     SpreadsheetApp.flush();
@@ -145,7 +149,7 @@ function notifyOwnerOfInquiry_(r, props) {
       label + ' received ' + r.receivedAt,
       'Name: ' + [r.firstName, r.lastName].filter(Boolean).join(' '),
       'Email: ' + r.email,
-      r.phone ? 'Phone: ' + r.phone : '',
+      r.phone ? 'Phone: ' + r.phone + ' (no SMS consent: call or email only)' : '',
       r.organization ? 'Organization: ' + r.organization : '',
       r.type === 'booking' ? 'Requested: ' + r.preferredDate + ' / ' + r.preferredTime + ' (' + (r.timezone || 'tz unknown') + ')' : '',
       r.type === 'booking' ? 'ACTION: confirm a time with the requester. They have been told it is NOT yet confirmed.' : '',

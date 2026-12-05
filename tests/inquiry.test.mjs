@@ -107,6 +107,8 @@ test('success only when CRM confirms storage; consent record attached', async ()
   assert.equal(calls[0].body.record.consent.marketing, true);
   assert.equal(calls[0].body.record.consent.marketingText, CONSENT.marketingText);
   assert.equal(calls[0].body.record.consent.version, CONSENT.version);
+  assert.equal(calls[0].body.record.consent.marketingChannel, 'email');
+  assert.equal(calls[0].body.record.consent.sms, false, 'email marketing consent never implies SMS consent');
   assert.ok(!JSON.stringify(data).includes(ENV.CRM_WEBHOOK_SECRET), 'secret never returned to browser');
 });
 
@@ -174,6 +176,19 @@ test('rate limit uses Workers binding / KV when bound', async () => {
   const kv = { get: async (k) => store.get(k), put: async (k, v) => store.set(k, v) };
   for (let i = 0; i < 5; i++) assert.equal(await checkRateLimit('k', { INQUIRY_KV: kv }, 1000), true);
   assert.equal(await checkRateLimit('k', { INQUIRY_KV: kv }, 1000), false);
+});
+
+test('rate limiter errors degrade to the in-memory window instead of failing submissions', async () => {
+  const errors = [];
+  const brokenKv = { get: async () => { throw new Error('quota'); }, put: async () => { throw new Error('quota'); } };
+  assert.equal(await checkRateLimit('k2', { INQUIRY_KV: brokenKv }, 1000, (e) => errors.push(e)), true);
+  const brokenBinding = { limit: async () => { throw new Error('down'); } };
+  assert.equal(await checkRateLimit('k3', { INQUIRY_RATE_LIMITER: brokenBinding }, 1000, (e) => errors.push(e)), true);
+  assert.deepEqual(errors, ['rate_limiter_kv', 'rate_limiter_binding']);
+  for (let i = 0; i < 4; i++) await checkRateLimit('k2', { INQUIRY_KV: brokenKv }, 1000);
+  assert.equal(await checkRateLimit('k2', { INQUIRY_KV: brokenKv }, 1000), false, 'memory window still limits');
+  const res = await handleInquiry(req(contact()), { ...ENV, INQUIRY_KV: brokenKv }, deps(crmFetch({ body: { ok: true } })));
+  assert.equal(res.status, 200, 'form keeps working when KV is unavailable');
 });
 
 test('Turnstile enforced when secret configured', async () => {

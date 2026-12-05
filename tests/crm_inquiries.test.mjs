@@ -48,7 +48,7 @@ function makeEnv({ secret = SECRET, notify = '', existingSheets = ['Prospects'] 
 const record = (o = {}) => ({
   id: 'abcd1234-0000-4000-8000-000000000001', type: 'contact', status: 'New',
   receivedAt: '2026-12-07T15:00:00.000Z', firstName: 'Jane', lastName: 'Smith',
-  email: 'jane@example.com', organization: 'Bright Smile', orgType: 'dentist',
+  email: 'jane@example.com', phone: '(863) 555-0100', organization: 'Bright Smile', orgType: 'dentist',
   message: 'Hello there, new site please', sourcePage: '/contact.html',
   consent: { marketing: true, marketingText: 'I agree…', version: '2026-12-05', recordedAt: '2026-12-07T15:00:00.000Z' },
   ...o
@@ -63,6 +63,8 @@ test('valid record is appended to a new Inquiries sheet with headers', () => {
   assert.equal(rows[1][6], 'jane@example.com');
   assert.equal(rows[1][16], 'Yes');
   assert.equal(sheets.Prospects.rows.length, 0, 'Prospects untouched');
+  assert.equal(rows[0][22], 'SMS Consent');
+  assert.equal(rows[1][22], 'No (not collected)');
 });
 
 test('wrong / missing secret rejected; unconfigured secret rejected', () => {
@@ -101,6 +103,7 @@ test('owner notification only when configured, only to owner; booking flagged un
   assert.equal(env.mails.length, 1);
   assert.equal(env.mails[0].to, 'owner@example.com');
   assert.match(env.mails[0].subject, /unconfirmed/);
+  assert.match(env.mails[0].body, /no SMS consent/);
 });
 
 test('malformed body never throws', () => {

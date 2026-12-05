@@ -28,7 +28,12 @@ export const CONSENT = {
   marketingText:
     'I agree to receive occasional emails from Roman Creative Studio with website tips and updates. I can unsubscribe at any time.',
   processingText:
-    'Information submitted through this form is used to respond to the inquiry, as described in the Privacy Policy (/privacy.html).'
+    'Information submitted through this form is used to respond to the inquiry, as described in the Privacy Policy (/privacy.html).',
+  // No form on the site collects SMS/text-message consent. Marketing consent
+  // above covers EMAIL only. A phone number given on a form is NOT consent to
+  // text-message marketing (see docs/reconstruction/SMS-CONSENT.md).
+  smsStatus: 'not_collected',
+  smsNote: 'No SMS consent collected. Do not send marketing or automated text messages to this number.'
 };
 
 const ORG_TYPES = ['dentist', 'church', 'other'];
@@ -220,6 +225,9 @@ export function buildRecord(submission, { id, now = new Date() } = {}) {
       processingNotice: CONSENT.processingText,
       marketing: submission.marketingConsent,
       marketingText: submission.marketingConsent ? CONSENT.marketingText : '',
+      marketingChannel: 'email',
+      sms: false,
+      smsStatus: CONSENT.smsStatus,
       recordedAt: at
     }
   };
@@ -264,23 +272,35 @@ export async function hashKey(value, salt = '') {
  *   1. a Workers Rate Limiting binding named INQUIRY_RATE_LIMITER
  *   2. a KV namespace binding named INQUIRY_KV (fixed window)
  *   3. a per-isolate in-memory window (best effort only)
- * Cloudflare WAF rate-limiting rules on /api/* are recommended in addition.
+ * None of these is a hard, globally consistent limit (see
+ * docs/reconstruction/RATE-LIMITING.md). If a binding errors (for example a
+ * KV daily write quota is exhausted), this falls back to the in-memory
+ * window instead of failing the submission, so an abuse spike cannot take
+ * the form down for real visitors. Turnstile + a WAF rule are the real
+ * production controls.
  */
-export async function checkRateLimit(key, env = {}, nowMs = Date.now()) {
+export async function checkRateLimit(key, env = {}, nowMs = Date.now(), onError = () => {}) {
   const { max, windowSec } = LIMITS.rateLimit;
   if (env.INQUIRY_RATE_LIMITER && typeof env.INQUIRY_RATE_LIMITER.limit === 'function') {
-    const { success } = await env.INQUIRY_RATE_LIMITER.limit({ key });
-    return success;
+    try {
+      const { success } = await env.INQUIRY_RATE_LIMITER.limit({ key });
+      return success;
+    } catch (_) { onError('rate_limiter_binding'); }
+  } else if (env.INQUIRY_KV) {
+    const k = `rl:${key}:${Math.floor(nowMs / 1000 / windowSec)}`;
+    try {
+      const count = Number((await env.INQUIRY_KV.get(k)) || 0);
+      if (count >= max) return false;
+      await env.INQUIRY_KV.put(k, String(count + 1), { expirationTtl: windowSec * 2 });
+      return true;
+    } catch (_) { onError('rate_limiter_kv'); }
   }
-  const windowId = Math.floor(nowMs / 1000 / windowSec);
-  if (env.INQUIRY_KV) {
-    const k = `rl:${key}:${windowId}`;
-    const count = Number((await env.INQUIRY_KV.get(k)) || 0);
-    if (count >= max) return false;
-    await env.INQUIRY_KV.put(k, String(count + 1), { expirationTtl: windowSec * 2 });
-    return true;
-  }
-  const k = `${key}:${windowId}`;
+  return memoryRateLimit(key, nowMs);
+}
+
+function memoryRateLimit(key, nowMs) {
+  const { max, windowSec } = LIMITS.rateLimit;
+  const k = `${key}:${Math.floor(nowMs / 1000 / windowSec)}`;
   const count = memoryBuckets.get(k) || 0;
   if (count >= max) return false;
   memoryBuckets.set(k, count + 1);
@@ -405,7 +425,8 @@ export async function handleInquiry(request, env = {}, deps = {}) {
 
     const ip = request.headers.get('CF-Connecting-IP') || '';
     const key = await hashKey(ip || 'unknown', env.RATE_LIMIT_SALT || 'rcs');
-    if (!(await checkRateLimit(key, env, now.getTime()))) {
+    const limiterError = (which) => log({ evt: 'inquiry', id, outcome: 'degraded', code: which });
+    if (!(await checkRateLimit(key, env, now.getTime(), limiterError))) {
       throw new InquiryError(429, 'rate_limited', 'Too many submissions. Please wait a few minutes and try again.');
     }
 
