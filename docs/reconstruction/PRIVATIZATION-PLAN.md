@@ -2,6 +2,8 @@
 
 **Status:** Plan only. Nothing here has been done. Every step that changes visibility, deletes files, or touches Cloudflare/GitHub settings needs owner approval. **No Git history is rewritten by this plan.**
 
+> **Update 2026-12-05:** Cloudflare settings are now verified (`CONTAINMENT-AND-RELEASE-SEQUENCE.md` §1). Production publishes the repository root, so the Pages rows below are confirmed by configuration, not just "very likely". GitHub API: the repository is public with **0 forks**. The Cloudflare-side exposure is closed by stages C1–C4 of that runbook without any merge; this plan (C5) closes the GitHub side.
+
 ## 1. Current exposure (verified)
 
 | Surface | What is exposed | Who can see it |

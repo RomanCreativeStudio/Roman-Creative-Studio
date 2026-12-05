@@ -5,6 +5,8 @@
 
 ---
 
+> **Update 2026-12-05:** the owner's Cloudflare dashboard verification is recorded in `CONTAINMENT-AND-RELEASE-SEQUENCE.md` §1, which supersedes the "not verifiable" rows below and is now the release runbook. In short: Pages project `roman-creative-studio` serves the domain from `main` (`f9025c4`) with **blank build settings** (the repository root is published), previews are public, Fail Open, no variables, and `rcs-1` is unconnected to the domain but live on `workers.dev`.
+
 ## 1. What was verified, and how
 
 | Item | Finding | Evidence |
@@ -62,6 +64,8 @@ Until `CRM_WEBHOOK_URL` and `CRM_WEBHOOK_SECRET` are set, the forms **honestly f
 
 ## 3. Release procedure
 
+> Superseded in detail by `CONTAINMENT-AND-RELEASE-SEQUENCE.md` §4 (merge with build settings unchanged, then switch to `dist`). Kept here for reference.
+
 1. Open a PR from `reconstruction/phase-00` to `main`. **Don't merge without owner approval.**
 2. CI (`.github/workflows/ci.yml`) must be green: unit tests, CRM regression, link check, public build, browser end-to-end tests.
 3. Cloudflare builds a **preview** for the branch. Verify it:
@@ -83,25 +87,18 @@ Until `CRM_WEBHOOK_URL` and `CRM_WEBHOOK_SECRET` are set, the forms **honestly f
 
 A **WAF custom rule** on the `romancreativestudio.co` zone runs before any Pages deployment or Worker version, so it keeps protecting the custom domain whichever deployment is live. *Security → WAF → Custom rules → Create rule*, action **Block**, expression:
 
-```
-(starts_with(lower(http.request.uri.path), "/agency/") or starts_with(lower(http.request.uri.path), "/docs/")
- or starts_with(lower(http.request.uri.path), "/crm/") or starts_with(lower(http.request.uri.path), "/outreach/")
- or starts_with(lower(http.request.uri.path), "/tests/") or starts_with(lower(http.request.uri.path), "/scripts/")
- or starts_with(lower(http.request.uri.path), "/src/") or starts_with(lower(http.request.uri.path), "/functions/")
- or starts_with(lower(http.request.uri.path), "/.git")
- or lower(http.request.uri.path.extension) in {"md" "csv" "gs" "yml" "yaml" "toml" "jsonc" "mjs"}
- or lower(http.request.uri.path) in {"/design-system.html" "/package.json" "/.dev.vars.example"
-   "/assets/brand/invoice-template.html" "/assets/brand/letterhead.html" "/assets/brand/proposal-template.html"
-   "/assets/brand/email-signature.html" "/assets/brand/brand-kit-index.html"
-   "/assets/brand/social-templates.svg" "/assets/brand/business-card.svg"})
+```bash
+node scripts/waf-rule.mjs   # prints the expression to paste
 ```
 
-Before saving, use the expression builder's preview and test that `/outreach/prospects.csv` is matched and `/contact.html` and `/assets/js/main.js` are not. The rule covers the custom domain only, not `*.pages.dev` or `*.workers.dev`. For those, use the Pages **Access policy** and turn off `rcs-1`'s `workers.dev` URL (`PRIVATIZATION-PLAN.md` §5).
+The expression is generated (`scripts/waf-rule.mjs`) and tested against every internal path in Git history (`tests/waf-rule.test.mjs`). An earlier hand-written version listed here missed the extensionless URLs Pages serves for HTML files (`/design-system`, `/assets/brand/invoice-template`); don't use it.
+
+Before saving, use the expression builder's preview and test that `/outreach/prospects.csv` and `/design-system` are matched and `/contact.html` and `/assets/js/main.js` are not. The rule covers the custom domain only, not `*.pages.dev` or `*.workers.dev`. For those, use the Pages **Access policy** and turn off `rcs-1`'s `workers.dev` URL (`PRIVATIZATION-PLAN.md` §5).
 
 ### 4.2 Safe-rollback procedure
 
 1. Identify the commit of the target deployment (Pages → *Deployments*, or Workers → *Deployments*).
-2. Run `node scripts/rollback-guard.mjs <commit>`. **SAFE** means the containment controls are in that tree. **UNSAFE** means **do not roll back to it**.
+2. Run `node scripts/rollback-guard.mjs <commit>`. **SAFE** means the containment controls are in that tree. **UNSAFE** means **do not roll back to it**. Then confirm the deployment itself was built from `dist/`: `node scripts/verify-deployment.mjs https://<hash>.roman-creative-studio.pages.dev --require-dist` (Access service token in `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`). Pages rollbacks reuse old build files, so a SAFE commit built before the build-settings change still published the repository root (`CONTAINMENT-AND-RELEASE-SEQUENCE.md` §7).
 3. If no SAFE deployment exists to roll back to, **roll forward** instead: revert the specific bad commit(s) on a branch, push, and let Cloudflare build. Never revert the containment commits (`bd69b45` edge middleware/policy/headers, `f00f4d4` `rcs-1` config, and later commits that change those files).
 4. After any rollback, run `node scripts/verify-deployment.mjs <url>` and check the internal-path 404s.
 

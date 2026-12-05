@@ -43,6 +43,23 @@ const copy = (rel) => {
 let n = 0;
 for (const f of [...PUBLIC_ROOT_FILES, ...PUBLIC_DIRS, ...PUBLIC_BRAND_FILES]) n += copy(f);
 
+// Deployment marker: lets verify-deployment.mjs (and anyone choosing a
+// rollback target) tell an allowlist-built deployment from an older one that
+// published the repository root. Contains no secrets.
+let commit = process.env.CF_PAGES_COMMIT_SHA || process.env.WORKERS_CI_COMMIT_SHA || '';
+if (!commit) { try { commit = (await import('node:child_process')).execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch (_) { commit = 'unknown'; } }
+fs.writeFileSync(path.join(out, 'build-info.json'), JSON.stringify({
+  containment: 'dist-allowlist', commit, branch: process.env.CF_PAGES_BRANCH || process.env.WORKERS_CI_BRANCH || '', builtAt: new Date().toISOString()
+}, null, 2) + '\n');
+
+// Functions routing for the allowlist build: dist/ holds no internal files,
+// so the edge middleware is no longer needed on static paths. Invoking
+// Functions only for /api/* keeps static pages within no Functions quota
+// (Free plan daily request limit) and means "Fail Open" can never expose
+// anything. Root-directory builds get no _routes.json, so the middleware
+// still runs on every path there.
+fs.writeFileSync(path.join(out, '_routes.json'), JSON.stringify({ version: 1, include: ['/api/*'], exclude: [] }, null, 2) + '\n');
+
 const leaks = [];
 const walk = (dir) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -50,7 +67,7 @@ const walk = (dir) => {
     if (e.isDirectory()) walk(abs);
     else {
       const rel = '/' + path.relative(out, abs).split(path.sep).join('/');
-      if (!['/_headers', '/_redirects', '/CNAME'].includes(rel) && isInternalPath(rel)) leaks.push(rel);
+      if (!['/_headers', '/_redirects', '/_routes.json', '/CNAME'].includes(rel) && isInternalPath(rel)) leaks.push(rel);
     }
   }
 };

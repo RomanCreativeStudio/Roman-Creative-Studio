@@ -10,9 +10,23 @@
  *
  * --production additionally requires: CRM webhook configured, HSTS + CSP
  * present, and http:// → https:// redirect.
+ * --require-dist fails unless the deployment was built by
+ * scripts/build-public.mjs (has /build-info.json). Use it to confirm the
+ * build-settings change, and before choosing a rollback target.
+ * --expect-gate checks the URL is closed by Cloudflare Access (or disabled):
+ * every probe must be refused without serving content. Run it WITHOUT a
+ * service token.
+ *
+ * Previews behind Cloudflare Access: set CF_ACCESS_CLIENT_ID and
+ * CF_ACCESS_CLIENT_SECRET (an Access service token) to run the full checks.
  */
 const base = (process.argv[2] || '').replace(/\/$/, '');
 const production = process.argv.includes('--production');
+const requireDist = process.argv.includes('--require-dist');
+const expectGate = process.argv.includes('--expect-gate');
+const accessHeaders = process.env.CF_ACCESS_CLIENT_ID && !expectGate
+  ? { 'CF-Access-Client-Id': process.env.CF_ACCESS_CLIENT_ID, 'CF-Access-Client-Secret': process.env.CF_ACCESS_CLIENT_SECRET || '' }
+  : {};
 if (!/^https?:\/\//.test(base)) {
   console.error('Usage: node scripts/verify-deployment.mjs <base-url> [--production]');
   process.exit(2);
@@ -22,7 +36,7 @@ const results = [];
 const check = (name, ok, detail = '') => results.push({ name, ok: Boolean(ok), detail });
 
 async function get(path, init) {
-  try { return await fetch(base + path, { redirect: 'manual', ...init }); }
+  try { return await fetch(base + path, { redirect: 'manual', ...init, headers: { ...accessHeaders, ...(init && init.headers) } }); }
   catch (e) { return { status: 0, headers: new Headers(), text: async () => '', json: async () => null, error: e.message }; }
 }
 
@@ -33,7 +47,32 @@ const PUBLIC = ['/', '/about.html', '/pricing.html', '/portfolio.html', '/proces
 const INTERNAL = ['/outreach/prospects.csv', '/outreach/lead-tracker.csv', '/agency/README.md', '/crm/Code.gs',
   '/crm/CRM_Inquiries.gs', '/docs/AuditReport.md', '/README.md', '/ROADMAP.md', '/design-system.html',
   '/assets/brand/invoice-template.html', '/assets/brand/proposal-template.html', '/src/inquiry-core.js',
-  '/functions/api/inquiry.js', '/.github/workflows/ci.yml', '/package.json'];
+  '/functions/api/inquiry.js', '/.github/workflows/ci.yml', '/package.json',
+  '/design-system', '/assets/brand/invoice-template', '/wrangler.jsonc', '//outreach/prospects.csv'];
+
+if (expectGate) {
+  // Access answers 302 to *.cloudflareaccess.com (browsers) or 401/403;
+  // a disabled workers.dev URL answers 404 or fails to connect.
+  for (const p of ['/', '/outreach/prospects.csv', '/crm/Code.gs', '/agency/README.md', '/design-system']) {
+    const r = await get(p);
+    const loc = (r.headers.get && r.headers.get('location')) || '';
+    const gated = r.status === 0 || [401, 403, 404].includes(r.status) ||
+      ([301, 302, 303, 307, 308].includes(r.status) && /cloudflareaccess\.com|\/cdn-cgi\/access\//.test(loc));
+    check(`gated ${p}`, gated, `got ${r.status} ${loc}`);
+  }
+  for (const r of results) console.log(`${r.ok ? '✓' : '✗'} ${r.name}${r.ok ? '' : '  (' + r.detail + ')'}`);
+  const bad = results.filter((r) => !r.ok).length;
+  console.log(`\n${bad ? 'NOT GATED' : 'GATED'}: ${base}`);
+  process.exit(bad ? 1 : 0);
+}
+
+const info = await get('/build-info.json');
+let bi = null; try { bi = info.status === 200 ? await info.json() : null; } catch (_) {}
+const distBuilt = Boolean(bi && bi.containment === 'dist-allowlist');
+console.log(distBuilt
+  ? `Build: allowlist dist/ (commit ${bi.commit}, built ${bi.builtAt})`
+  : 'Build: NOT an allowlist build (repository root published; protection depends on middleware/WAF)');
+if (requireDist) check('deployment built from dist/ allowlist (/build-info.json)', distBuilt, `got ${info.status}`);
 
 for (const p of PUBLIC) {
   const r = await get(p);

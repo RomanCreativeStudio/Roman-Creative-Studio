@@ -45,6 +45,6 @@ add('Allowlist build script present', Boolean(build && /isInternalPath/.test(bui
 for (const c of checks) console.log(`${c.ok ? '✓' : '✗'} ${c.name}${c.ok ? '' : '  (' + c.why + ')'}`);
 const safe = checks.every((c) => c.ok);
 console.log(safe
-  ? `\nSAFE: deployments built from ${ref} include the containment controls. After rolling back, still run scripts/verify-deployment.mjs.`
+  ? `\nSAFE (commit): ${ref} contains the containment controls. A Pages deployment keeps the files it was BUILT with, so also confirm the target deployment was built from dist/: node scripts/verify-deployment.mjs <deployment-url> --require-dist. After rolling back, run verify-deployment again.`
   : `\nUNSAFE: do NOT roll back to a deployment built from ${ref}; it would expose internal files. Roll forward with a fix instead (see docs/reconstruction/DEPLOYMENT.md §4).`);
 process.exit(safe ? 0 : 1);

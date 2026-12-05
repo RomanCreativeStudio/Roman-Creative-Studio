@@ -27,6 +27,9 @@
 /api/*
   Cache-Control: no-store
 
+/build-info.json
+  Cache-Control: no-store
+
 /site.webmanifest
   Cache-Control: public, max-age=86400
 
@@ -35,3 +38,11 @@
 
 /robots.txt
   Cache-Control: public, max-age=3600
+
+# Keep every *.pages.dev URL (production alias, branch previews, deployment
+# hashes) out of search results, including when Functions do not run.
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex, nofollow
+
+https://:version.:project.pages.dev/*
+  X-Robots-Tag: noindex, nofollow

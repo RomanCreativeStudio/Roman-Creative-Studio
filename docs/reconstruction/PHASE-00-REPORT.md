@@ -129,3 +129,21 @@ Owner direction: prioritise containment; no merge, deploy, deletion, history rew
 An additive architecture keeps the **Technical Website Score** (unchanged), a new **Growth Snapshot Score** (conversion 35, trust 20, local 20, technical 25) and a proposed **Prospect Qualification Score** separate. Unknown checks are excluded and reported as coverage, never treated as defects; revenue-loss and conversion claims are rejected.
 
 The reference scoring core is `src/growth-snapshot/rubric.js`, with 10 contract tests. It is not installed in the CRM. Implementation is sequenced after the Phase 00 blockers. See `GROWTH-SNAPSHOT-2.0.md`.
+
+---
+
+## Addendum: verified Cloudflare state and containment sequence (2026-12-05)
+
+The owner's dashboard verification confirms the root cause:
+- Production (`main`, `f9025c4`) is built with blank build settings, so the **repository root, including prospect data and internal documents, is published** on `romancreativestudio.co`.
+- Previews and deployment hash URLs are public.
+- `rcs-1` is live on `workers.dev`.
+
+`CONTAINMENT-AND-RELEASE-SEQUENCE.md` gives the ordered plan:
+1. **Contain now, without merging:** generated WAF rule, Access on all `pages.dev` URLs, `rcs-1` URLs off, repository private.
+2. **Merge with build settings unchanged.**
+3. **Then switch to the `dist` allowlist build**, verified by a deployment marker.
+4. **Fail Closed only for the interim.**
+5. **Rollback only to verified allowlist builds.**
+
+New tooling: `scripts/waf-rule.mjs` (tested against all 557 historical paths), `verify-deployment.mjs --require-dist / --expect-gate` with Access service tokens, and `dist/_routes.json` (Functions only on `/api/*`).

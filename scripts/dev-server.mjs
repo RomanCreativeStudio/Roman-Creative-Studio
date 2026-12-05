@@ -22,6 +22,9 @@ import { onRequest as inquiry } from '../functions/api/inquiry.js';
 import { onRequestGet as health } from '../functions/api/health.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// STATIC_DIR=dist serves the allowlist build (as Pages does after the
+// build-settings change); default serves the repository root (as today).
+const staticRoot = process.env.STATIC_DIR ? path.resolve(root, process.env.STATIC_DIR) : root;
 const port = Number(process.argv[2] || process.env.PORT || 8788);
 const origin = `http://localhost:${port}`;
 
@@ -45,12 +48,12 @@ const env = {
 
 function serveStatic(pathname) {
   let p = decodeURIComponent(pathname);
-  let file = path.join(root, p);
-  if (!file.startsWith(root)) return new Response('Not Found', { status: 404 });
+  let file = path.join(staticRoot, p);
+  if (!file.startsWith(staticRoot)) return new Response('Not Found', { status: 404 });
   if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
   if (!fs.existsSync(file) && fs.existsSync(file + '.html')) file += '.html';
   if (!fs.existsSync(file)) {
-    return new Response(fs.readFileSync(path.join(root, '404.html')), { status: 404, headers: { 'Content-Type': MIME['.html'] } });
+    return new Response(fs.readFileSync(path.join(staticRoot, '404.html')), { status: 404, headers: { 'Content-Type': MIME['.html'] } });
   }
   return new Response(fs.readFileSync(file), { headers: { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' } });
 }
