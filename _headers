@@ -1,28 +1,31 @@
+# Cloudflare Pages headers. Rules use path patterns (they apply on the
+# production domain and on *.pages.dev previews). The previous rule began
+# with "romancreativestudio.co/*", which is not a valid Pages host pattern
+# (host rules need the https:// scheme), so it is unlikely to have matched.
 /*
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
   Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 
-/assets/*
+# JS/CSS are referenced with ?v= version strings; keep a moderate TTL so a
+# missed version bump can never pin an old script for a year.
+/assets/js/*
+  Cache-Control: public, max-age=86400
+
+/assets/css/*
+  Cache-Control: public, max-age=86400
+
+/assets/images/*
   Cache-Control: public, max-age=31536000, immutable
 
-/*.svg
+/assets/brand/*
   Cache-Control: public, max-age=31536000, immutable
 
-/*.jpg
-  Cache-Control: public, max-age=31536000, immutable
-
-/*.png
-  Cache-Control: public, max-age=31536000, immutable
-
-/*.css
-  Cache-Control: public, max-age=31536000, immutable
-
-/*.js
-  Cache-Control: public, max-age=31536000, immutable
+/api/*
+  Cache-Control: no-store
 
 /site.webmanifest
   Cache-Control: public, max-age=86400

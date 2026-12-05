@@ -6,5 +6,6 @@ Disallow: /design-system.html
 Disallow: /agency/
 Disallow: /docs/
 Disallow: /assets/brand/
+Disallow: /api/
 
 Sitemap: https://romancreativestudio.co/sitemap.xml
