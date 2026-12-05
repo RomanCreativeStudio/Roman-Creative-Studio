@@ -37,6 +37,8 @@ Findings are classified by priority:
 - Static HTML/CSS architecture is fast by default
 - No unnecessary JavaScript frameworks adding overhead
 
+> **Hosting note (Reconstruction Phase 00, 2026-12-05):** Roman Creative Studio's own website is now served by **Cloudflare Pages** (owner-designated). GitHub Pages references in this document are historical and kept for the record; they are not current deployment instructions. See `docs/reconstruction/DEPLOYMENT.md`.
+
 ### 1.4 Content Voice
 - Copy reflects premium positioning
 - Tone is professional without being cold

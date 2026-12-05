@@ -92,6 +92,8 @@ For GitHub Pages (static hosting):
 - No additional image CDN needed at current scale
 - All images stored in `/assets/images/` with organized subdirectories
 
+> **Hosting note (Reconstruction Phase 00, 2026-12-05):** Roman Creative Studio's own website is now served by **Cloudflare Pages** (owner-designated). GitHub Pages references in this document are historical and kept for the record; they are not current deployment instructions. See `docs/reconstruction/DEPLOYMENT.md`.
+
 If upgrading hosting:
 - Consider Cloudflare Images or similar CDN for automatic format conversion
 

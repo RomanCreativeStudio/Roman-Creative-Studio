@@ -212,6 +212,8 @@ Incident log: `docs/business-systems/incidents/YYYY-MM-DD-incident-description.m
 
 **Website Down:** Check GitHub/Cloudflare status → if GitHub Pages down, enable Cloudflare cache → if DNS issue, verify A record in Cloudflare.
 
+> **Hosting note (Reconstruction Phase 00, 2026-12-05):** Roman Creative Studio's own website is now served by **Cloudflare Pages** (owner-designated). GitHub Pages references in this document are historical and kept for the record; they are not current deployment instructions. See `docs/reconstruction/DEPLOYMENT.md`.
+
 ---
 
 ## 11. Contractor & Third-Party Security

@@ -125,6 +125,8 @@ Env: HUBSPOT_ACCESS_TOKEN, HUBSPOT_PORTAL_ID
 **Repositories:** roman-creative-studio (main), 4KingdomPodcast, [future] rcs-portal, rcs-admin, client-*
 **GitHub Actions (Phase 2):** Auto-deploy main → GitHub Pages, Lighthouse CI on PRs, weekly broken link checker
 
+> **Hosting note (Reconstruction Phase 00, 2026-12-05):** Roman Creative Studio's own website is now served by **Cloudflare Pages** (owner-designated). GitHub Pages references in this document are historical and kept for the record; they are not current deployment instructions. See `docs/reconstruction/DEPLOYMENT.md`.
+
 ## INT-12 — Cloudflare
 **Plan:** Free → Pro ($20/mo) for advanced WAF
 **Security:** SSL/TLS Full (Strict), HSTS enabled, WAF default rules, Bot Fight Mode

@@ -69,10 +69,26 @@ Start here: [docs/AuditReport.md](docs/AuditReport.md)
 
 ## Tech Stack
 
-- **Production hosting:** Cloudflare (owner-confirmed; project, origin and deployment settings pending independent verification)
-- **Source control:** GitHub; legacy GitHub Pages references are historical or unverified, not authoritative deployment instructions.
+- **Production hosting:** Cloudflare Pages (owner-designated; project `roman-creative-studio`, Git-connected). Settings, secrets, verification and rollback: [docs/reconstruction/DEPLOYMENT.md](docs/reconstruction/DEPLOYMENT.md)
+- **Source control:** GitHub. GitHub Pages is not used. Older GitHub Pages references are historical.
 - **Domain:** romancreativestudio.co
-- **Stack:** Vanilla HTML · CSS Custom Properties · Vanilla JS
-- **Design System:** 4-layer CSS architecture — `tokens.css` → `base.css` → `layout.css` → `components.css`
-- **No build system** — static source; confirm Cloudflare deployment directory and exclusions before changing deployment. `.nojekyll` is retained for legacy compatibility.
+- **Stack:** Vanilla HTML · CSS Custom Properties · Vanilla JS, plus Cloudflare Pages Functions (`functions/`) for form delivery
+- **Design System:** 4-layer CSS architecture: `tokens.css` → `base.css` → `layout.css` → `components.css`
+- **Build:** none required. `node scripts/build-public.mjs` produces an allowlist-only `dist/` (recommended Cloudflare output directory). `.nojekyll` is retained for legacy compatibility.
 - **Brand colors:** Charcoal `#0C0E11` · Dark `#1B1E23` · Gold `#D4AF37` · Warm white `#F0EFE9`
+
+## Forms & CRM
+
+Contact, booking-request and newsletter forms post to `/api/inquiry` (`functions/api/inquiry.js` → `src/inquiry-core.js`), which validates the submission and delivers it to the CRM's Inquiries sheet (`crm/CRM_Inquiries.gs`). Visitors see success only after the CRM confirms the record was stored. Secrets live only in Cloudflare / Apps Script settings, never in this repository.
+
+## Development & Tests
+
+```bash
+npm run dev          # local Cloudflare Pages emulator with a fake CRM (http://localhost:8788)
+npm test             # unit + CRM regression + link check
+npm run test:e2e     # browser end-to-end tests (Playwright + Chromium)
+npm run build        # allowlist-only public build into dist/
+npm run verify -- https://<deployment-url>   # read-only post-deploy checks
+```
+
+Reconstruction status and findings: [docs/reconstruction/PHASE-00-REPORT.md](docs/reconstruction/PHASE-00-REPORT.md)

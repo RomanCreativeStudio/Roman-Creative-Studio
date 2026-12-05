@@ -519,6 +519,8 @@ Only `contact.html` applies `aria-current="page"` to the active navigation link.
 **Finding:**  
 GitHub Pages uses Jekyll by default, which can interfere with certain file structures and ignore files starting with `_`. A `.nojekyll` file in the root ensures GitHub Pages serves files as-is without Jekyll processing. This is particularly important when adding asset directories or special filenames.
 
+> **Hosting note (Reconstruction Phase 00, 2026-12-05):** Roman Creative Studio's own website is now served by **Cloudflare Pages** (owner-designated). GitHub Pages references in this document are historical and kept for the record; they are not current deployment instructions. See `docs/reconstruction/DEPLOYMENT.md`.
+
 **Fix:** Add an empty `.nojekyll` file to the repository root.
 
 ---

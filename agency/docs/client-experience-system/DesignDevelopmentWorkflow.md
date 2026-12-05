@@ -198,6 +198,8 @@ These are change orders if requested post-approval.
 - SEO structure implemented: title tags, meta descriptions, H1s, schema markup
 - `.nojekyll` in place for GitHub Pages hosting
 
+> **Hosting note (Reconstruction Phase 00, 2026-12-05):** Roman Creative Studio's own website is now served by **Cloudflare Pages** (owner-designated). GitHub Pages references in this document are historical and kept for the record; they are not current deployment instructions. See `docs/reconstruction/DEPLOYMENT.md`.
+
 **Development milestone email:**
 ```
 Subject: [Business Name] — Development Complete, Staging Ready Shortly

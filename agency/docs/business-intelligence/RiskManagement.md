@@ -44,6 +44,8 @@ Document all material risks to Roman Creative Studio across financial, legal, te
 | PLT-02 | Stripe changes | 3 | Low | Accepted |
 | PLT-03 | Supabase disruption | 6 | Medium | Mitigated |
 
+> **Hosting note (Reconstruction Phase 00, 2026-12-05):** Roman Creative Studio's own website is now served by **Cloudflare Pages** (owner-designated). GitHub Pages references in this document are historical and kept for the record; they are not current deployment instructions. See `docs/reconstruction/DEPLOYMENT.md`.
+
 ---
 
 ## Key Mitigations

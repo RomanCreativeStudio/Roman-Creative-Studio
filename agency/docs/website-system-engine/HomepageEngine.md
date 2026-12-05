@@ -199,6 +199,8 @@ churches, healthcare providers, and local businesses. Book a free discovery call
 | Time to First Byte (TTFB) | < 600ms | GitHub Pages CDN (already handled) |
 | Total page weight | < 1MB | Optimize all images to WebP |
 
+> **Hosting note (Reconstruction Phase 00, 2026-12-05):** Roman Creative Studio's own website is now served by **Cloudflare Pages** (owner-designated). GitHub Pages references in this document are historical and kept for the record; they are not current deployment instructions. See `docs/reconstruction/DEPLOYMENT.md`.
+
 ---
 
 ## Section 5 — Homepage Anti-Patterns
