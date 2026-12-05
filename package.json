@@ -10,7 +10,7 @@
     "dev": "node scripts/dev-server.mjs",
     "build": "node scripts/build-public.mjs",
     "test": "npm run test:unit && npm run test:crm && npm run test:links",
-    "test:unit": "node --test tests/inquiry.test.mjs tests/site-policy.test.mjs tests/crm_inquiries.test.mjs tests/crm_suppression.test.mjs tests/rollback-guard.test.mjs",
+    "test:unit": "node --test tests/inquiry.test.mjs tests/site-policy.test.mjs tests/crm_inquiries.test.mjs tests/crm_suppression.test.mjs tests/rollback-guard.test.mjs tests/growth-snapshot.test.mjs",
     "test:crm": "node tests/sprint13_dryrun.js",
     "test:links": "node scripts/check-links.mjs",
     "test:e2e": "node --test tests/e2e/forms.e2e.mjs",

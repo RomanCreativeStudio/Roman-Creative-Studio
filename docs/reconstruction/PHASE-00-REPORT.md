@@ -121,3 +121,11 @@ Owner direction: prioritise containment; no merge, deploy, deletion, history rew
 1. Add the WAF custom rule (`DEPLOYMENT.md` §4.1).
 2. Enable the Pages Access policy.
 3. Turn off `rcs-1`'s `workers.dev` URL if the Worker is unused.
+
+---
+
+## Addendum: Growth Snapshot 2.0 architecture (Phase 01 input)
+
+An additive architecture keeps the **Technical Website Score** (unchanged), a new **Growth Snapshot Score** (conversion 35, trust 20, local 20, technical 25) and a proposed **Prospect Qualification Score** separate. Unknown checks are excluded and reported as coverage, never treated as defects; revenue-loss and conversion claims are rejected.
+
+The reference scoring core is `src/growth-snapshot/rubric.js`, with 10 contract tests. It is not installed in the CRM. Implementation is sequenced after the Phase 00 blockers. See `GROWTH-SNAPSHOT-2.0.md`.
