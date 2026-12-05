@@ -147,3 +147,16 @@ The owner's dashboard verification confirms the root cause:
 5. **Rollback only to verified allowlist builds.**
 
 New tooling: `scripts/waf-rule.mjs` (tested against all 557 historical paths), `verify-deployment.mjs --require-dist / --expect-gate` with Access service tokens, and `dist/_routes.json` (Functions only on `/api/*`).
+
+---
+
+## Addendum: Phase 01 Growth Snapshot decisions recorded (2026-12-05)
+
+The owner's Phase 01 decisions are recorded in `GROWTH-SNAPSHOT-2.0.md` §0 and implemented in the reference cores only:
+- **Conversion check weights revised** (C1 6, C2 5, C3 6, C4 9, C5 4, C6 2, C7 1, C8 2). An automated-only snapshot is now at most 74% covered.
+- **Third-party forms** are reported as "present but functionally unverified" unless an authorized test is recorded.
+- **New `qualification.js`** with the Phase 01 weights: suppression as a hard gate; geography as a preference (Highlands County → Central Florida → Florida); 25+ genuine reviews and 2+ years preferred, with documented exceptions; financial suitability only from stated or documented information, never inferred.
+- **Lead Score preserved**, with a non-destructive transition plan.
+- **Free reviewed Growth Snapshot** adopted as the primary lead magnet.
+
+Nothing is integrated with the live CRM or deployed. Phase 00 containment and staging acceptance remain the priority.

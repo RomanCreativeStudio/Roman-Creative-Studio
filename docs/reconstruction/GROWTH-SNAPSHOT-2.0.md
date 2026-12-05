@@ -1,7 +1,25 @@
 # Growth Snapshot 2.0: Architecture & Integration Requirements
 
-**Status:** Architecture draft plus a tested reference scoring core (`src/growth-snapshot/rubric.js`). **Nothing is installed in the CRM. No live CRM record, production page or price is changed.** Implementation is sequenced **after** the Phase 00 security and deployment blockers (§11).
+**Status:** Architecture draft, **Phase 01 commercial decisions recorded (2026-12-05, §0)**, and tested reference cores: `src/growth-snapshot/rubric.js` (Growth Snapshot) and `src/growth-snapshot/qualification.js` (Prospect Qualification). **Nothing is installed in the CRM. No live CRM record, production page or price is changed.** Implementation is sequenced **after** the Phase 00 security and deployment blockers (§11).
 **Initial target industries:** HVAC, plumbing, roofing. **Proposed flagship service:** $997+ Website Growth Upgrade, subject to Phase 01 validation. Pricing on the website is unchanged.
+
+---
+
+## 0. Phase 01 decisions (owner, 2026-12-05)
+
+The independent review kept: the three separate scores, evidence requirements, coverage thresholds, manual review, suppression controls and the non-destructive integration approach.
+
+| # | Decision | Where it is implemented |
+|---|---|---|
+| 1 | Category weights stay 35 conversion / 20 trust / 20 local / 25 technical | `rubric.js` `GS_CATEGORIES`; test *category maxima* |
+| 2 | Conversion check weights **C1 6, C2 5, C3 6, C4 9, C5 4, C6 2, C7 1, C8 2**. Other categories unchanged for initial calibration | `rubric.js` v`2.0.0-draft.2`; test *Phase 01 conversion check weights*; §4 |
+| 3 | Qualification weights: industry 15, geography 5, website/platform 10, maturity/reputation 15, commercial value/job economics 15, financial 15, growth intention/capacity 15, decision-maker access 10. **Unknown financial information stays unknown; no revenue or affordability estimates from appearance or review count** | `qualification.js`; `tests/qualification.test.mjs`; §7 |
+| 4 | Markets: **Highlands County → Central Florida → statewide Florida**. Geography is a preference, not an exclusion | `QS_GEO_TIERS`; test *geography is a preference* |
+| 5 | Prefer **25+ genuine Google reviews** and **2+ years** operating; documented exceptions allowed | `QS_MATURITY`, exception record; test *maturity* |
+| 6 | Google Business Profile research stays **manual**. **No Places API purchase** | §8, §9 |
+| 7 | **Keep the existing Lead Score** until the qualification system is calibrated; later, a non-destructive transition to separate Qualification and Engagement tracking | §7.3 |
+| 8 | A detected third-party form is **"present but functionally unverified"** unless an authorized test establishes it works | `rubric.js` `gsFormQualifier`; test *third-party form*; §5 rule 10 |
+| 9 | The **free reviewed Growth Snapshot** is the primary proposed lead magnet for the $997+ Website Growth Upgrade | §9a |
 
 ---
 
@@ -47,12 +65,12 @@ Methods:
 | ID | Check | Pts | Method |
 |---|---|---|---|
 | C1 | Click-to-call (`tel:`) link on homepage | 6 | automated |
-| C2 | Phone number/call button visible on the first mobile screen | 4 | manual |
-| C3 | Clear primary call to action (call / quote / schedule / book) | 5 | heuristic |
-| C4 | Online quote or booking path (form or scheduling tool). **Forms are never test-submitted** | 7 | heuristic |
-| C5 | Pages for core services (industry vocabulary) | 5 | heuristic |
-| C6 | Emergency/after-hours availability stated (N/A only if confirmed not offered) | 3 | heuristic |
-| C7 | Financing, offers, warranties or guarantees | 3 | heuristic |
+| C2 | Phone number/call button visible on the first mobile screen | 5 | manual |
+| C3 | Clear primary call to action (call / quote / schedule / book) | 6 | heuristic |
+| C4 | Online quote or booking path (form or scheduling tool). **Presence** is assessed. Forms are never test-submitted, so functionality is *unverified* (rule 10) | 9 | heuristic |
+| C5 | Pages for core services (industry vocabulary) | 4 | heuristic |
+| C6 | Emergency/after-hours availability stated (N/A only if confirmed not offered) | 2 | heuristic |
+| C7 | Financing, offers, warranties or guarantees | 1 | heuristic |
 | C8 | Business hours stated | 2 | automated |
 
 ### Trust and credibility: 20
@@ -85,11 +103,11 @@ Methods:
 | P7 | No broken internal links (sample of ≤5, not a crawl) | 2 | existing_audit |
 | P8 | Image alt text | 2 | existing_audit |
 
-**Coverage by method:** automated, heuristic and existing-audit checks total **75 points**. Manual and external checks (C2, T3, T5, L1, L4, P4) total **25 points**. An automated-only snapshot is therefore at most 75% covered and always labelled *provisional* until manual review and Business Profile data are added. This is intended.
+**Coverage by method:** automated, heuristic and existing-audit checks total **74 points**. Manual and external checks (C2, T3, T5, L1, L4, P4) total **26 points** (C2 rose to 5 in Phase 01). An automated-only snapshot is therefore at most 74% covered and always labelled *provisional* until manual review and Business Profile data are added. This is intended.
 
 ## 5. Scoring rules: unknown is never a defect
 
-Enforced in `rubric.js` and its tests (`tests/growth-snapshot.test.mjs`, 10 tests):
+Enforced in `rubric.js` and its tests (`tests/growth-snapshot.test.mjs`, 12 tests):
 
 1. **Five statuses:** `pass`, `partial` (with a fraction strictly between 0 and 1), `fail`, `unknown`, `not_applicable`.
 2. **Evidence or it didn't happen.** A pass, partial or fail result needs `evidence = { source, observed, at }`. Without it, the result is **unknown**, never fail. A missing result is unknown.
@@ -103,6 +121,7 @@ Enforced in `rubric.js` and its tests (`tests/growth-snapshot.test.mjs`, 10 test
 7. **Findings** come only from evidenced `fail` or `partial` results, and quote the observation and its source.
 8. **No estimates.** Results whose evidence or notes contain money amounts, revenue or loss language, or conversion-rate claims ("$4,000/month", "losing jobs", "40% of visitors leave") are rejected as unknown. The snapshot reports **observations**, never projected revenue, lost calls, conversion rates or industry-average losses.
 9. **Heuristics are labelled.** Every finding carries its method; heuristic findings are presented as "not detected on the homepage", not as "missing".
+10. **Forms are present, not proven.** A detected form or booking tool, especially a third-party embed, is described as **"present but functionally unverified"**. Only an **authorized test** (the business's written permission; recorded as `authorizedTest { by, at, reference }`) can establish that it works, or that it doesn't. A "form is broken" result without one is rejected as unknown. We never submit prospects' forms.
 
 ## 6. Data model (additive)
 
@@ -116,19 +135,39 @@ Enforced in `rubric.js` and its tests (`tests/growth-snapshot.test.mjs`, 10 test
 
 Rows are matched to prospects on Business + Website, as `Website Audits` already does. **Snapshots never write to `Website Audits`, `Lead Score` or any existing column.**
 
-## 7. Prospect Qualification Score (proposal: fit only)
+## 7. Prospect Qualification Score (Phase 01 weights)
 
-| Criterion | Pts | Evidence | Unknown when |
-|---|---|---|---|
-| Target industry (HVAC, Plumbing, Roofing in CRM `Industry`) | 30 | CRM field | Industry blank |
-| Within the service area (owner-defined list of cities/counties) | 20 | CRM City vs list | City blank |
-| Has a live website to upgrade (the $997+ offer presumes one; no website means a different offer) | 10 | Last audit reachable | Never audited |
-| Established business (Business Profile review count ≥ owner-set threshold; years in business stated) | 20 | external / site | Not looked up |
-| Reachable decision-maker (named contact + phone or email) | 10 | CRM fields | — |
-| Budget fit (inbound budget answer, or owner note) | 10 | Inquiry / note | Not asked |
-| **Hard gate:** Archived, Do Not Contact, Closed, or on the Suppression List → not scored, "excluded" | — | Status / Suppression List | — |
+Reference core: `src/growth-snapshot/qualification.js` (`QS_VERSION 1.0.0-draft.1`), with 11 contract tests. It measures **fit** for the $997+ Website Growth Upgrade. It never reads the Growth Snapshot, Technical Website Score or Lead Score totals, and the website's *quality* belongs to the Growth Snapshot, not here.
 
-The same evidence and coverage rules as §5 apply. Weights and thresholds are **Phase 01 inputs**, not final. It deliberately ignores website quality: "how much the site needs work" is the Growth Snapshot's job, shown next to it, never folded in.
+| ID | Criterion | Pts | Scored from | Unknown when |
+|---|---|---|---|---|
+| Q1 | Target industry (HVAC, Plumbing, Roofing) | 15 | CRM `Industry` | Blank. A non-target industry scores 0 here but is **not** excluded |
+| Q2 | Geographic suitability | 5 | Location / service area → tier: **Highlands County 5**, Central Florida 3, rest of Florida 1.5, elsewhere 0. Initial calibration fractions; never an exclusion | Location not recorded |
+| Q3 | Website and platform suitability | 10 | Has a live site the business controls and can upgrade (not a locked franchise/corporate platform) | Not checked |
+| Q4 | Business maturity and reputation | 15 | **25+ genuine Google reviews** and **2+ years** operating: both = 15, one = 7.5, neither = 0. Review count must be **manually** checked from the Business Profile. **Documented exception** (reason, approver, date) = 15, listed in the summary | Either figure missing, or reviews not manually checked |
+| Q5 | Commercial value and job economics | 15 | **Observed** service mix (replacements, installations, emergency work…). No ticket-size or revenue estimates | Not researched |
+| Q6 | Financial suitability | 15 | **Only** what the prospect **stated** (inquiry budget answer, discovery call) or the owner **documented** | **Everything else.** Website polish, photos, vehicles, review count, rating, location, industry averages and AI research are rejected as evidence |
+| Q7 | Growth intention and operational capacity | 15 | Stated by the prospect, or observed (e.g. a hiring post) | Not discussed or observed |
+| Q8 | Decision-maker accessibility | 10 | Named owner/decision-maker with direct phone or email (CRM) | — |
+| Gate | Archived, Do Not Contact, Closed — Lost / Not Interested, Archived Date, or Suppression List | — | Same statuses as `CRM_Suppression.gs` (test-enforced) → **excluded, not scored** | — |
+
+### 7.1 Rules
+- Evidence `{ source, observed, at, method }` is required. Otherwise the criterion is unknown. Same coverage gates as §5: ≥ 90% complete, 60–89% provisional, < 60% no score.
+- Unknown lowers **coverage**, not the score. A prospect whose finances are unknown can still be "provisional 100" on what *is* known; the summary shows "Financial suitability: unknown".
+- Revenue, profit or income estimates are rejected in every criterion. A **stated** budget (e.g. "owner said $1,500–$3,000 is approved") is the only kind of money figure accepted, and only in Q6.
+
+### 7.2 Markets
+1. Highlands County: initial acquisition market.
+2. Central Florida. *The county list is to be confirmed by the owner before the collector uses it.*
+3. Statewide Florida.
+
+Prospects outside these markets remain eligible, at lower priority.
+
+### 7.3 Lead Score transition (non-destructive, after calibration)
+1. **Now:** the existing `Lead Score`, `Score Tier` and `Score Reasons` stay exactly as they are and keep driving current views.
+2. **Calibration:** add `Qualification Score`, `Qualification Status`, `Qualification Coverage` and `Qualification Notes` columns (append-only, `ensureHeaders_`). Compute them in **parallel** for the calibration set, then compare rankings with the Lead Score and with the owner's judgement.
+3. **Engagement:** add a separate `Engagement Score` from the Lead Score's non-website parts (contact data, follow-up due, status progression, recent activity), so engagement is no longer mixed with the 30-point audit coupling.
+4. **Switch (approval):** views and the Command Center sort by Qualification + Engagement. `Lead Score` is kept, frozen, then hidden. It is **never deleted or overwritten**. A rename or retirement needs separate approval.
 
 ## 8. Pipeline
 
@@ -158,11 +197,31 @@ gsFormatSummary() → CRM cell / internal review → (later) client-facing repor
 | **Existing audit** | One additive change only: `auditUrl_` also returns a `raw` observations object (booleans and counts it already computes). Saved rows, labels, weights and scores are unchanged, and regression suites must stay green. |
 | **Lead scoring** | No change in v1. The Qualification Score (§7) is a separate later deliverable. |
 | **Outreach automation (Tavily/Gemini)** | May cite snapshot findings only by quoting evidenced findings verbatim. AI-generated text must never create, upgrade or "fill in" a check result. Apply the §5.8 claim filter to generated outreach drafts too. |
-| **External data** | Google Business Profile: manual lookup in v1. The Places API is billable beyond free credits (**owner decision; no purchase**). PageSpeed Insights API: available with a free API key and daily quota (*verify current quota*). Store the key in Script Properties, never in code. |
-| **Website** | No public change in v1. A future "Free Growth Snapshot" request form would go through the existing `/api/inquiry` (new type, consent recorded) and deliver a **reviewed** report by email, never an instant unreviewed automated report. |
+| **External data** | Google Business Profile: **manual research (decided, Phase 01)**. **No Places API purchase.** PageSpeed Insights API: available with a free API key and daily quota (*verify current quota*). Store the key in Script Properties, never in code. |
+| **Website** | No public change yet. The lead-magnet request form (§9a) is a later stage, through the existing `/api/inquiry`. |
 | **$997+ Website Growth Upgrade** | Findings map to *scope candidates* (conversion C1–C8, trust T1–T5, local L2/L3/L5, technical P1–P8). The snapshot shows what was observed and what the upgrade would address. It does not justify the price with projected returns. Offer copy and pricing-page changes wait for Phase 01. |
 | **Privacy / data location** | Snapshot data (public web observations, Business Profile figures) lives only in the CRM spreadsheet, never in GitHub (consistent with `PROSPECT-DATA-MIGRATION.md`). |
 | **Contact rules** | Running a snapshot never contacts the business. Any outreach that uses it follows the Suppression List and `SMS-CONSENT.md`. |
+
+## 9a. Primary lead magnet: the free reviewed Growth Snapshot (decided, Phase 01)
+
+**Purpose:** the main way prospects enter the funnel for the $997+ Website Growth Upgrade.
+
+**Flow (proposed; built after Phase 00 and GS-1 calibration):**
+1. **Request:** a "Free Growth Snapshot" form on the website, sent through the existing `/api/inquiry` as a new inquiry type `growth_snapshot`. It collects business name, website, industry, city/county, contact, an optional budget range (that is Q6's only legitimate source) and versioned consent.
+2. **Gate:** suppression check, then target-industry and market priority (preference, not exclusion).
+3. **Assess:** automated collector, then **manual review** (C2, T5, L4, Business Profile research). The status must reach at least *provisional*.
+4. **Review:** the owner approves the wording. No instant, unreviewed automated report is ever sent.
+5. **Deliver:** by email, with:
+   - the score and coverage;
+   - evidenced observations, with forms worded as "present but functionally unverified";
+   - "not yet assessed" items;
+   - which observations the $997+ upgrade would address.
+   
+   **No revenue, lost-lead or conversion-rate claims.**
+6. **Follow-up:** owner-initiated, honouring email/SMS consent (`SMS-CONSENT.md`).
+
+**Requires before launch:** Phase 00 release, GS-1 calibration, owner-approved report template and page copy, Phase 01 offer copy. **No pricing page changes are made by this work.**
 
 ## 10. Validation before relying on heuristics
 
@@ -185,12 +244,24 @@ Then:
 |---|---|---|
 | GS-1 | Collector + manual review dialog + sheets, in the staging CRM; calibration (§10) | Blockers 3–4 |
 | GS-2 | External data entry (manual), optional PageSpeed Insights API | GS-1 |
-| GS-3 | Prospect Qualification Score | Phase 01 weights |
-| GS-4 | Client-facing snapshot report / lead magnet | GS-1 calibration, owner wording approval, Phase 01 offer |
+| GS-3 | Prospect Qualification Score in the staging CRM, run in parallel with Lead Score (§7.3 step 2) | Weights decided (§0); Central Florida county list |
+| GS-4 | **Free reviewed Growth Snapshot lead magnet** (§9a): request form, review workflow, report template | GS-1 calibration, owner wording approval, Phase 01 offer |
+| GS-5 | Engagement Score and Lead Score transition (§7.3 steps 3–4) | GS-3 calibration, approval |
 
-## 12. Open decisions (owner / Phase 01)
-1. Final category weights: the 35/20/20/25 split as given, and the per-check points in §4, which are a proposal.
-2. Service-area list, and the review-count threshold for "established".
-3. Long-term fate of the existing Lead Priority Score: keep as an engagement/priority score alongside the qualification score, or retire it in favour of a separate *Fit* + *Engagement* pair.
-4. Whether to pay for Places API access, or keep Business Profile data manual.
-5. Whether a public "Free Growth Snapshot" offer is part of the $997+ funnel.
+## 12. Decisions: resolved and remaining
+**Resolved (§0):**
+- category and conversion weights;
+- qualification weights;
+- markets;
+- maturity thresholds;
+- manual Business Profile research with no Places API;
+- Lead Score preserved, with a transition plan;
+- third-party form wording;
+- the lead magnet.
+
+**Remaining:**
+1. The Central Florida county list (Q2 tier 2).
+2. Geography tier fractions after calibration (initial: 1 / 0.6 / 0.3 / 0).
+3. Whether to request a free PageSpeed Insights API key, or keep P4 manual.
+4. The lead-magnet report template and page copy (owner wording approval).
+5. Recalibrating the trust/local/technical check weights after the first 10 calibration snapshots.

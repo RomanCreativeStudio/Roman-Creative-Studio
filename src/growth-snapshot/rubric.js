@@ -8,6 +8,11 @@
  *
  * Contract (enforced by tests/growth-snapshot.test.mjs):
  *   - 4 categories: conversion 35, trust 20, local 20, technical 25 = 100.
+ *     Conversion checks (Phase 01): C1 6, C2 5, C3 6, C4 9, C5 4, C6 2, C7 1, C8 2.
+ *   - A detected form (especially a third-party form) is reported as
+ *     "present but functionally unverified" unless an AUTHORIZED test
+ *     established that it works. A form is never reported as broken
+ *     without such a test.
  *   - Every check result is pass | partial | fail | unknown | not_applicable.
  *   - A result with no recorded evidence is treated as UNKNOWN, never as a
  *     failure. Missing results are UNKNOWN.
@@ -21,7 +26,7 @@
  *     never reads either total.
  */
 
-var GS_VERSION = '2.0.0-draft.1';
+var GS_VERSION = '2.0.0-draft.2'; // Phase 01 decisions 2026-12-05: conversion check weights revised
 
 var GS_CATEGORIES = [
   { id: 'conversion', label: 'Customer conversion', max: 35 },
@@ -41,17 +46,17 @@ var GS_CHECKS = [
   // ── Customer conversion (35) ──
   { id: 'C1', category: 'conversion', points: 6, method: 'automated', allowsNA: false,
     label: 'Click-to-call phone link', assesses: 'A tel: link exists on the homepage.' },
-  { id: 'C2', category: 'conversion', points: 4, method: 'manual', allowsNA: false,
+  { id: 'C2', category: 'conversion', points: 5, method: 'manual', allowsNA: false,
     label: 'Phone number visible on first mobile screen', assesses: 'On a phone-sized screen, a phone number or call button is visible without scrolling.' },
-  { id: 'C3', category: 'conversion', points: 5, method: 'automated_heuristic', allowsNA: false,
+  { id: 'C3', category: 'conversion', points: 6, method: 'automated_heuristic', allowsNA: false,
     label: 'Clear primary call to action', assesses: 'Homepage has a call/quote/schedule/book call to action in a link or button.' },
-  { id: 'C4', category: 'conversion', points: 7, method: 'automated_heuristic', allowsNA: false,
-    label: 'Online quote or booking path', assesses: 'A quote/contact form or a scheduling tool link is reachable from the homepage. The form is NEVER test-submitted.' },
-  { id: 'C5', category: 'conversion', points: 5, method: 'automated_heuristic', allowsNA: false,
+  { id: 'C4', category: 'conversion', points: 9, method: 'automated_heuristic', allowsNA: false,
+    label: 'Online quote or booking path', assesses: 'A quote/contact form or a scheduling tool link is reachable from the homepage. Presence is assessed; the form is NEVER test-submitted, so functionality stays unverified unless an authorized test is recorded.' },
+  { id: 'C5', category: 'conversion', points: 4, method: 'automated_heuristic', allowsNA: false,
     label: 'Pages for core services', assesses: 'Internal links to pages for the industry\'s core services (industry profile vocabulary).' },
-  { id: 'C6', category: 'conversion', points: 3, method: 'automated_heuristic', allowsNA: true,
+  { id: 'C6', category: 'conversion', points: 2, method: 'automated_heuristic', allowsNA: true,
     label: 'Emergency / after-hours availability stated', assesses: 'If the business offers emergency service, the site says so. N/A only when confirmed it does not.' },
-  { id: 'C7', category: 'conversion', points: 3, method: 'automated_heuristic', allowsNA: true,
+  { id: 'C7', category: 'conversion', points: 1, method: 'automated_heuristic', allowsNA: true,
     label: 'Financing, offers or guarantees', assesses: 'Financing, current offers, warranties or guarantees are mentioned.' },
   { id: 'C8', category: 'conversion', points: 2, method: 'automated', allowsNA: false,
     label: 'Business hours stated', assesses: 'Opening hours appear on the site or in structured data.' },
@@ -124,6 +129,27 @@ function gsContainsLossClaim(text) {
   return GS_CLAIM_PATTERN.test(String(text || ''));
 }
 
+// Checks whose evidence may describe a form or booking tool.
+var GS_FORM_CHECKS = ['C4'];
+var GS_FORM_UNVERIFIED = 'present but functionally unverified';
+
+/**
+ * Form evidence fields (optional): formType 'native' | 'third_party' |
+ * 'scheduling_tool'; functional true/false; authorizedTest
+ * { by, at, reference } recording an owner-authorized test submission.
+ * Without authorizedTest, functionality is never asserted either way.
+ */
+function gsHasAuthorizedTest(evidence) {
+  var t = evidence && evidence.authorizedTest;
+  return Boolean(t && t.by && t.at && t.reference);
+}
+
+function gsFormQualifier(check, evidence) {
+  if (GS_FORM_CHECKS.indexOf(check.id) === -1 || !evidence || !evidence.formType) return '';
+  if (gsHasAuthorizedTest(evidence) && evidence.functional === true) return 'functionality verified by authorized test (' + evidence.authorizedTest.at + ')';
+  return GS_FORM_UNVERIFIED;
+}
+
 function gsCheckById(id) {
   for (var i = 0; i < GS_CHECKS.length; i++) if (GS_CHECKS[i].id === id) return GS_CHECKS[i];
   return null;
@@ -150,11 +176,14 @@ function gsNormaliseResult(check, raw) {
   if (status === 'not_applicable' && !check.allowsNA) {
     return { status: 'unknown', fraction: 0, reason: 'result rejected: check ' + check.id + ' cannot be not_applicable' };
   }
+  if (GS_FORM_CHECKS.indexOf(check.id) !== -1 && evidence.functional === false && !gsHasAuthorizedTest(evidence)) {
+    return { status: 'unknown', fraction: 0, reason: 'result rejected: a form cannot be reported as not working without an authorized test' };
+  }
   var fraction = status === 'pass' ? 1 : status === 'fail' ? 0 : status === 'partial' ? Number(raw.fraction) : 0;
   if (status === 'partial' && !(fraction > 0 && fraction < 1)) {
     return { status: 'unknown', fraction: 0, reason: 'result rejected: partial needs 0 < fraction < 1' };
   }
-  return { status: status, fraction: fraction, evidence: evidence, note: note };
+  return { status: status, fraction: fraction, evidence: evidence, note: note, qualifier: gsFormQualifier(check, evidence) };
 }
 
 /**
@@ -185,9 +214,9 @@ function gsScoreSnapshot(results) {
     cat.assessed += check.points;
     var pts = Math.round(check.points * r.fraction * 10) / 10;
     cat.earned += pts;
-    if (r.status === 'pass') strengths.push({ id: check.id, label: check.label });
+    if (r.status === 'pass') strengths.push({ id: check.id, label: check.label, observed: r.evidence.observed, qualifier: r.qualifier });
     else findings.push({ id: check.id, label: check.label, status: r.status, pointsAvailable: Math.round((check.points - pts) * 10) / 10,
-      observed: r.evidence.observed, source: r.evidence.source, at: r.evidence.at, method: check.method });
+      observed: r.evidence.observed, source: r.evidence.source, at: r.evidence.at, method: check.method, qualifier: r.qualifier });
   });
 
   var totals = { applicable: 0, assessed: 0, earned: 0 };
@@ -226,9 +255,14 @@ function gsFormatSummary(s) {
     lines.push('- ' + c.label + ': ' + c.earned + ' of ' + c.assessed + ' assessed points (category max ' + c.max +
       (c.unknown ? ', ' + c.unknown + ' not yet assessed' : '') + (c.notApplicable ? ', ' + c.notApplicable + ' not applicable' : '') + ')');
   });
+  var q = function (x) { return x.qualifier ? ' (' + x.qualifier + ')' : ''; };
+  if (s.strengths.length) {
+    lines.push('Observed strengths:');
+    s.strengths.forEach(function (x) { lines.push('- ' + x.label + ': ' + x.observed + q(x)); });
+  }
   if (s.findings.length) {
     lines.push('Observed opportunities:');
-    s.findings.forEach(function (f) { lines.push('- ' + f.label + ': ' + f.observed + ' [' + f.source + ', ' + f.at + ']'); });
+    s.findings.forEach(function (f) { lines.push('- ' + f.label + ': ' + f.observed + q(f) + ' [' + f.source + ', ' + f.at + ']'); });
   }
   if (s.notAssessed.length) {
     lines.push('Not yet assessed (no conclusion drawn): ' + s.notAssessed.map(function (n) { return n.label; }).join('; ') + '.');
@@ -241,7 +275,7 @@ if (typeof module !== 'undefined' && module.exports) {
     GS_VERSION: GS_VERSION, GS_CATEGORIES: GS_CATEGORIES, GS_CHECKS: GS_CHECKS,
     GS_INDUSTRY_PROFILES: GS_INDUSTRY_PROFILES, GS_COVERAGE_COMPLETE: GS_COVERAGE_COMPLETE,
     GS_COVERAGE_MINIMUM: GS_COVERAGE_MINIMUM, gsContainsLossClaim: gsContainsLossClaim,
-    gsCheckById: gsCheckById, gsNormaliseResult: gsNormaliseResult,
+    gsCheckById: gsCheckById, gsFormQualifier: gsFormQualifier, GS_FORM_UNVERIFIED: GS_FORM_UNVERIFIED, gsNormaliseResult: gsNormaliseResult,
     gsScoreSnapshot: gsScoreSnapshot, gsFormatSummary: gsFormatSummary
   };
 }
