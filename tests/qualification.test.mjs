@@ -121,3 +121,57 @@ test('runs unchanged in an Apps Script-like global scope', () => {
   vm.runInContext(fs.readFileSync('src/growth-snapshot/qualification.js', 'utf8'), ctx);
   assert.equal(ctx.qsScoreProspect({ status: 'Do Not Contact' }, {}).status, 'excluded');
 });
+
+test('Phase 01 geography: 5 / 3 / 1.5 / 0 and the Central Florida acquisition region', () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(qs.QS_GEO_TIERS).map(([k, v]) => [k, v.fraction * 5])),
+    { highlands_county: 5, central_florida: 3, florida: 1.5, outside_florida: 0 });
+  assert.deepEqual([...qs.QS_CENTRAL_FLORIDA_COUNTIES].sort(), ['desoto', 'hardee', 'hillsborough', 'lake', 'manatee',
+    'orange', 'osceola', 'pasco', 'pinellas', 'polk', 'seminole', 'sumter']);
+  assert.ok(!qs.QS_CENTRAL_FLORIDA_COUNTIES.includes('highlands'), 'Highlands is its own tier');
+  const geo = (county, state) => qs.qsScoreProspect({}, { ...full(), geography: { county, state, evidence: ev(`${county}, ${state}`, 'crm_field') } })
+    .criteria.find((c) => c.key === 'geography');
+  assert.equal(geo('Highlands County', 'FL').earned, 5);
+  assert.equal(geo('Polk', 'Florida').earned, 3);
+  assert.equal(geo('DeSoto County', 'FL').earned, 3);
+  assert.equal(geo('De Soto', 'FL').earned, 3);
+  assert.equal(geo('Miami-Dade', 'FL').earned, 1.5);
+  assert.equal(geo('Orange', 'CA').earned, 0, 'same county name outside Florida');
+  assert.equal(geo('Orange', '').status, 'unknown', 'state required');
+  assert.equal(geo('', 'FL').status, 'unknown', 'county required within Florida');
+  const contradiction = qs.qsScoreProspect({}, { ...full(), geography: { county: 'Polk', state: 'FL', tier: 'highlands_county', evidence: ev('Polk, FL', 'crm_field') } });
+  assert.equal(contradiction.criteria.find((c) => c.key === 'geography').status, 'unknown');
+});
+
+test('no score, provisional or complete, makes a prospect sales-ready by itself', () => {
+  const complete = qs.qsScoreProspect({}, full());
+  const provisional = qs.qsScoreProspect({}, { ...full(), financial: undefined });
+  for (const q of [complete, provisional]) {
+    assert.equal(q.salesReady, false);
+    assert.equal(qs.qsSalesReadiness(q).state, 'needs_review');
+    assert.match(qs.qsFormatSummary(q), /Sales readiness: not determined by this score/);
+  }
+  assert.ok(qs.qsSalesReadiness(provisional).reasons.some((r) => /provisional/.test(r)));
+});
+
+test('sales readiness needs a recorded review of suitability, coverage and permitted channels', () => {
+  const q = qs.qsScoreProspect({}, { ...full(), financial: undefined }); // provisional
+  const base = { reviewedBy: 'owner', reviewedAt: AT, commercialSuitability: 'suitable', coverageAccepted: true, permittedChannels: ['email', 'phone'] };
+  const ok = qs.qsSalesReadiness(q, base);
+  assert.equal(ok.state, 'ready');
+  assert.deepEqual(ok.channels, ['email', 'phone']);
+  assert.ok(ok.reasons.some((r) => /provisional/.test(r)), 'provisional status stays visible after review');
+
+  assert.equal(qs.qsSalesReadiness(q, { ...base, commercialSuitability: undefined }).state, 'needs_review');
+  assert.equal(qs.qsSalesReadiness(q, { ...base, coverageAccepted: false }).state, 'needs_review');
+  assert.equal(qs.qsSalesReadiness(q, { ...base, permittedChannels: [] }).state, 'needs_review');
+  assert.equal(qs.qsSalesReadiness(q, { ...base, commercialSuitability: 'not_suitable' }).state, 'not_ready');
+
+  const smsOnly = qs.qsSalesReadiness(q, { ...base, permittedChannels: ['sms'] });
+  assert.equal(smsOnly.state, 'needs_review', 'SMS without recorded consent is not a permitted channel');
+  assert.deepEqual(qs.qsSalesReadiness(q, { ...base, permittedChannels: ['sms', 'email'], smsConsentRecorded: true }).channels, ['sms', 'email']);
+
+  const excluded = qs.qsScoreProspect({ status: 'Do Not Contact' }, full());
+  assert.equal(qs.qsSalesReadiness(excluded, base).state, 'excluded', 'a review cannot override suppression');
+  const thin = qs.qsScoreProspect({}, { industry: full().industry });
+  assert.equal(qs.qsSalesReadiness(thin, base).state, 'not_scored');
+});

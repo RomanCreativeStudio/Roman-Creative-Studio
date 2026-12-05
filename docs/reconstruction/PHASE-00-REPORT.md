@@ -160,3 +160,14 @@ The owner's Phase 01 decisions are recorded in `GROWTH-SNAPSHOT-2.0.md` §0 and 
 - **Free reviewed Growth Snapshot** adopted as the primary lead magnet.
 
 Nothing is integrated with the live CRM or deployed. Phase 00 containment and staging acceptance remain the priority.
+
+---
+
+## Addendum: Phase 01 scoring finalized; Growth Snapshot development frozen (2026-12-05)
+
+Final owner decisions are recorded in `GROWTH-SNAPSHOT-2.0.md` §0 (#10–14) and implemented in the reference cores (not installed, not deployed):
+- **Geography:** 5 / 3 / 1.5 / 0. The Central Florida acquisition region is twelve counties, an operational sales territory; Highlands County is its own tier. State is required to place a county.
+- **C4 outcomes:** 9 tested-working · 5 provisional unverified · 0 tested-failing · 0 confirmed-absent · unknown otherwise. A provisional result keeps a snapshot from ever being "complete".
+- **Sales readiness:** never derived from a score. It requires a recorded review of commercial suitability, evidence coverage and permitted contact channels (SMS only with recorded consent), and suppression cannot be overridden.
+
+**Freeze:** no further Growth Snapshot or qualification feature work until Phase 00 containment, CRM version identification and staging acceptance are complete.

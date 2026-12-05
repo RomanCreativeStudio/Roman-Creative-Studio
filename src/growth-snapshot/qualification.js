@@ -23,9 +23,18 @@
  *     review count, fleet, location or industry averages.
  *   - Maturity prefers 25+ genuine Google reviews AND 2+ years in business;
  *     a documented exception (reason, approver, date) is allowed.
+ *   - Geography (Phase 01 final): Highlands County 5, Central Florida
+ *     acquisition region 3 (Polk, Hardee, DeSoto, Hillsborough, Orange,
+ *     Osceola, Lake, Seminole, Pasco, Pinellas, Sumter, Manatee), rest of
+ *     Florida 1.5, outside Florida 0. An operational sales territory, not an
+ *     official geographic definition.
+ *   - No score, provisional or complete, ever makes a prospect sales-ready.
+ *     qsSalesReadiness() requires a separate recorded human review of
+ *     commercial suitability, evidence coverage and permitted contact
+ *     channels.
  */
 
-var QS_VERSION = '1.0.0-draft.1';
+var QS_VERSION = '1.0.0-draft.2'; // Phase 01 final: geography territory, sales-readiness review
 
 var QS_CRITERIA = [
   { id: 'Q1', key: 'industry', points: 15, label: 'Target industry',
@@ -50,12 +59,38 @@ var QS_TARGET_INDUSTRIES = ['hvac', 'plumbing', 'roofing'];
 
 // Geography preference tiers (Phase 01: Highlands County first, then Central
 // Florida, then statewide Florida). Fractions are initial calibration values.
+// 5 × fraction = 5 / 3 / 1.5 / 0 points.
 var QS_GEO_TIERS = {
-  highlands_county: { fraction: 1, label: 'Highlands County (primary market)' },
-  central_florida: { fraction: 0.6, label: 'Central Florida' },
-  florida: { fraction: 0.3, label: 'Florida (statewide)' },
-  outside_florida: { fraction: 0, label: 'Outside current acquisition markets (allowed, lower priority)' }
+  highlands_county: { fraction: 1, label: 'Highlands County (priority tier)' },
+  central_florida: { fraction: 0.6, label: 'Central Florida acquisition region' },
+  florida: { fraction: 0.3, label: 'Remaining Florida' },
+  outside_florida: { fraction: 0, label: 'Outside Florida (eligible, lower priority)' }
 };
+
+// Initial Central Florida ACQUISITION REGION: an operational sales
+// territory (Phase 01, 2026-12-05), not an official definition. Highlands
+// County is its own priority tier and is deliberately not in this list.
+var QS_CENTRAL_FLORIDA_COUNTIES = ['polk', 'hardee', 'desoto', 'hillsborough', 'orange', 'osceola',
+  'lake', 'seminole', 'pasco', 'pinellas', 'sumter', 'manatee'];
+
+function qsNormaliseCounty(county) {
+  return String(county || '').toLowerCase().replace(/\bcounty\b/g, '').replace(/[^a-z]/g, '');
+}
+
+/**
+ * County + state → tier id, or '' when it cannot be determined. State is
+ * required: several of these county names also exist outside Florida.
+ */
+function qsGeoTierFor(county, state) {
+  var st = String(state || '').trim().toLowerCase();
+  if (!st) return '';
+  if (st !== 'fl' && st !== 'florida') return 'outside_florida';
+  var c = qsNormaliseCounty(county);
+  if (!c) return '';
+  if (c === 'highlands') return 'highlands_county';
+  if (QS_CENTRAL_FLORIDA_COUNTIES.indexOf(c) !== -1) return 'central_florida';
+  return 'florida';
+}
 
 var QS_MATURITY = { minReviews: 25, minYears: 2 };
 
@@ -108,8 +143,13 @@ function qsJudge(criterion, raw) {
   }
 
   if (criterion.key === 'geography') {
-    var tier = QS_GEO_TIERS[raw.tier];
-    if (!tier) return qsUnknown('rejected: unknown geography tier "' + raw.tier + '"');
+    // Prefer county + state (derived tier); an explicit tier must agree.
+    var derived = (raw.county || raw.state) ? qsGeoTierFor(raw.county, raw.state) : '';
+    if ((raw.county || raw.state) && !derived) return qsUnknown('incomplete: county and state are both needed to place the prospect');
+    if (derived && raw.tier && raw.tier !== derived) return qsUnknown('rejected: tier "' + raw.tier + '" contradicts ' + raw.county + ', ' + raw.state + ' (' + derived + ')');
+    var tierId = derived || raw.tier;
+    var tier = QS_GEO_TIERS[tierId];
+    if (!tier) return qsUnknown('rejected: unknown geography tier "' + tierId + '"');
     return { status: tier.fraction === 1 ? 'pass' : tier.fraction === 0 ? 'fail' : 'partial', fraction: tier.fraction, evidence: ev, detail: tier.label };
   }
 
@@ -178,8 +218,46 @@ function qsScoreProspect(prospect, inputs) {
     score: status === 'insufficient_data' ? null : Math.round((earned / assessed) * 100),
     confirmedPoints: Math.round(earned * 10) / 10, assessedPoints: assessed,
     coverage: Math.round(coverage * 100) / 100,
-    criteria: criteria, notAssessed: notAssessed, exceptions: exceptions
+    criteria: criteria, notAssessed: notAssessed, exceptions: exceptions,
+    salesReady: false // a score never classifies a prospect as sales-ready; see qsSalesReadiness
   };
+}
+
+var QS_CONTACT_CHANNELS = ['email', 'phone', 'sms', 'in_person', 'mail'];
+
+/**
+ * Sales readiness is a separate HUMAN decision, never derived from the score.
+ * review: {
+ *   reviewedBy, reviewedAt,
+ *   commercialSuitability: 'suitable' | 'not_suitable' | 'undecided',
+ *   coverageAccepted: true   (reviewer accepts the evidence coverage, incl. unknowns),
+ *   permittedChannels: ['email', 'phone', ...]  (from consent/suppression records),
+ *   smsConsentRecorded: true (required for 'sms'; see SMS-CONSENT.md)
+ * }
+ * Returns { state: 'excluded' | 'not_scored' | 'needs_review' | 'not_ready' | 'ready', reasons, channels }.
+ */
+function qsSalesReadiness(q, review) {
+  if (!q || q.status === 'excluded') return { state: 'excluded', reasons: [q ? q.excludedBy : 'no qualification'], channels: [] };
+  if (q.status === 'insufficient_data') return { state: 'not_scored', reasons: ['not enough research for a qualification score'], channels: [] };
+  var reasons = [];
+  if (q.status === 'provisional') reasons.push('qualification is provisional (' + Math.round(q.coverage * 100) + '% researched)');
+  var r = review || {};
+  if (!r.reviewedBy || !r.reviewedAt) {
+    reasons.push('no recorded review of commercial suitability, evidence coverage and permitted contact channels');
+    return { state: 'needs_review', reasons: reasons, channels: [] };
+  }
+  var missing = [];
+  if (['suitable', 'not_suitable'].indexOf(r.commercialSuitability) === -1) missing.push('commercial suitability not decided');
+  if (r.coverageAccepted !== true) missing.push('evidence coverage not accepted');
+  var channels = (r.permittedChannels || []).filter(function (c) { return QS_CONTACT_CHANNELS.indexOf(c) !== -1; });
+  if (channels.indexOf('sms') !== -1 && r.smsConsentRecorded !== true) {
+    channels = channels.filter(function (c) { return c !== 'sms'; });
+    reasons.push('SMS removed: no recorded SMS consent');
+  }
+  if (!channels.length) missing.push('no permitted contact channel');
+  if (missing.length) return { state: 'needs_review', reasons: reasons.concat(missing), channels: [] };
+  if (r.commercialSuitability === 'not_suitable') return { state: 'not_ready', reasons: reasons.concat(['reviewer judged not commercially suitable']), channels: [] };
+  return { state: 'ready', reasons: reasons, channels: channels, reviewedBy: r.reviewedBy, reviewedAt: r.reviewedAt };
 }
 
 function qsFormatSummary(q) {
@@ -190,6 +268,7 @@ function qsFormatSummary(q) {
   q.criteria.forEach(function (c) {
     lines.push('- ' + c.label + ': ' + (c.earned === null ? 'unknown (' + c.reason + ')' : c.earned + '/' + c.max + (c.detail ? ' (' + c.detail + ')' : '')));
   });
+  lines.push('Sales readiness: not determined by this score. Requires a recorded review of commercial suitability, evidence coverage and permitted contact channels.');
   if (q.exceptions.length) lines.push('Documented exceptions: ' + q.exceptions.map(function (e) { return e.id + ' ' + e.reason + ' (approved by ' + e.approvedBy + ', ' + e.at + ')'; }).join('; '));
   return lines.join('\n');
 }
@@ -198,6 +277,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     QS_VERSION: QS_VERSION, QS_CRITERIA: QS_CRITERIA, QS_GEO_TIERS: QS_GEO_TIERS, QS_MATURITY: QS_MATURITY,
     QS_TARGET_INDUSTRIES: QS_TARGET_INDUSTRIES, QS_SUPPRESSED_STATUSES: QS_SUPPRESSED_STATUSES,
+    QS_CENTRAL_FLORIDA_COUNTIES: QS_CENTRAL_FLORIDA_COUNTIES, qsGeoTierFor: qsGeoTierFor, qsSalesReadiness: qsSalesReadiness,
     qsIsExcluded: qsIsExcluded, qsScoreProspect: qsScoreProspect, qsFormatSummary: qsFormatSummary
   };
 }

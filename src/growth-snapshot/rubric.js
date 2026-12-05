@@ -9,10 +9,14 @@
  * Contract (enforced by tests/growth-snapshot.test.mjs):
  *   - 4 categories: conversion 35, trust 20, local 20, technical 25 = 100.
  *     Conversion checks (Phase 01): C1 6, C2 5, C3 6, C4 9, C5 4, C6 2, C7 1, C8 2.
- *   - A detected form (especially a third-party form) is reported as
- *     "present but functionally unverified" unless an AUTHORIZED test
- *     established that it works. A form is never reported as broken
- *     without such a test.
+ *   - C4 (quote/booking pathway) is scored from its evidence, not from a
+ *     free status (Phase 01 final):
+ *       authorized test confirms it works ........ 9
+ *       present, functionally unverified ......... 5  (PROVISIONAL)
+ *       authorized test confirms failure ......... 0
+ *       absence of a usable pathway CONFIRMED .... 0  (manual review)
+ *       anything less ............................ unknown
+ *     A snapshot containing a provisional result is never "complete".
  *   - Every check result is pass | partial | fail | unknown | not_applicable.
  *   - A result with no recorded evidence is treated as UNKNOWN, never as a
  *     failure. Missing results are UNKNOWN.
@@ -26,7 +30,7 @@
  *     never reads either total.
  */
 
-var GS_VERSION = '2.0.0-draft.2'; // Phase 01 decisions 2026-12-05: conversion check weights revised
+var GS_VERSION = '2.0.0-draft.3'; // Phase 01 decisions 2026-12-05: conversion weights; C4 outcome scoring
 
 var GS_CATEGORIES = [
   { id: 'conversion', label: 'Customer conversion', max: 35 },
@@ -129,25 +133,45 @@ function gsContainsLossClaim(text) {
   return GS_CLAIM_PATTERN.test(String(text || ''));
 }
 
-// Checks whose evidence may describe a form or booking tool.
+// C4 is scored from structured evidence (Phase 01 final decision).
+//   evidence.pathway          'present' | 'absent'
+//   evidence.formType         'native' | 'third_party' | 'scheduling_tool' (descriptive)
+//   evidence.authorizedTest   { by, at, reference }: owner-authorized test submission,
+//                             with the business's written permission
+//   evidence.functional       true | false: ONLY meaningful with authorizedTest
+//   evidence.absenceConfirmed { by, at }: manual review confirming no usable pathway
 var GS_FORM_CHECKS = ['C4'];
 var GS_FORM_UNVERIFIED = 'present but functionally unverified';
+var GS_C4_UNVERIFIED_POINTS = 5;
 
-/**
- * Form evidence fields (optional): formType 'native' | 'third_party' |
- * 'scheduling_tool'; functional true/false; authorizedTest
- * { by, at, reference } recording an owner-authorized test submission.
- * Without authorizedTest, functionality is never asserted either way.
- */
 function gsHasAuthorizedTest(evidence) {
   var t = evidence && evidence.authorizedTest;
   return Boolean(t && t.by && t.at && t.reference);
 }
 
-function gsFormQualifier(check, evidence) {
-  if (GS_FORM_CHECKS.indexOf(check.id) === -1 || !evidence || !evidence.formType) return '';
-  if (gsHasAuthorizedTest(evidence) && evidence.functional === true) return 'functionality verified by authorized test (' + evidence.authorizedTest.at + ')';
-  return GS_FORM_UNVERIFIED;
+function gsJudgeC4(check, evidence) {
+  var unknown = function (reason) { return { status: 'unknown', fraction: 0, reason: reason }; };
+  var tested = gsHasAuthorizedTest(evidence);
+  if (evidence.pathway === 'present') {
+    if (tested && evidence.functional === true) {
+      return { status: 'pass', fraction: 1, qualifier: 'functionality confirmed by authorized test (' + evidence.authorizedTest.at + ')' };
+    }
+    if (tested && evidence.functional === false) {
+      return { status: 'fail', fraction: 0, qualifier: 'failure confirmed by authorized test (' + evidence.authorizedTest.at + ')' };
+    }
+    if (tested) return unknown('insufficient evidence: authorized test recorded without an outcome');
+    if (evidence.functional === false) {
+      return unknown('result rejected: a pathway cannot be reported as not working without an authorized test');
+    }
+    return { status: 'partial', fraction: GS_C4_UNVERIFIED_POINTS / check.points, provisional: true,
+      qualifier: GS_FORM_UNVERIFIED + '; provisional ' + GS_C4_UNVERIFIED_POINTS + '/' + check.points };
+  }
+  if (evidence.pathway === 'absent') {
+    var c = evidence.absenceConfirmed;
+    if (c && c.by && c.at) return { status: 'fail', fraction: 0, qualifier: 'no usable pathway (confirmed by manual review, ' + c.at + ')' };
+    return unknown('insufficient evidence: absence not confirmed by manual review (an automated "not detected" is not confirmation)');
+  }
+  return unknown('insufficient evidence: C4 needs evidence.pathway "present" or "absent"');
 }
 
 function gsCheckById(id) {
@@ -176,14 +200,16 @@ function gsNormaliseResult(check, raw) {
   if (status === 'not_applicable' && !check.allowsNA) {
     return { status: 'unknown', fraction: 0, reason: 'result rejected: check ' + check.id + ' cannot be not_applicable' };
   }
-  if (GS_FORM_CHECKS.indexOf(check.id) !== -1 && evidence.functional === false && !gsHasAuthorizedTest(evidence)) {
-    return { status: 'unknown', fraction: 0, reason: 'result rejected: a form cannot be reported as not working without an authorized test' };
+  if (GS_FORM_CHECKS.indexOf(check.id) !== -1) {
+    var j = gsJudgeC4(check, evidence);
+    if (j.status === 'unknown') return j;
+    return { status: j.status, fraction: j.fraction, evidence: evidence, note: note, qualifier: j.qualifier, provisional: Boolean(j.provisional) };
   }
   var fraction = status === 'pass' ? 1 : status === 'fail' ? 0 : status === 'partial' ? Number(raw.fraction) : 0;
   if (status === 'partial' && !(fraction > 0 && fraction < 1)) {
     return { status: 'unknown', fraction: 0, reason: 'result rejected: partial needs 0 < fraction < 1' };
   }
-  return { status: status, fraction: fraction, evidence: evidence, note: note, qualifier: gsFormQualifier(check, evidence) };
+  return { status: status, fraction: fraction, evidence: evidence, note: note, qualifier: '', provisional: false };
 }
 
 /**
@@ -200,6 +226,7 @@ function gsScoreSnapshot(results) {
   var findings = [];
   var notAssessed = [];
   var strengths = [];
+  var provisionalChecks = [];
 
   GS_CHECKS.forEach(function (check) {
     var r = gsNormaliseResult(check, results[check.id]);
@@ -214,6 +241,7 @@ function gsScoreSnapshot(results) {
     cat.assessed += check.points;
     var pts = Math.round(check.points * r.fraction * 10) / 10;
     cat.earned += pts;
+    if (r.provisional) provisionalChecks.push({ id: check.id, label: check.label, points: pts, max: check.points, qualifier: r.qualifier });
     if (r.status === 'pass') strengths.push({ id: check.id, label: check.label, observed: r.evidence.observed, qualifier: r.qualifier });
     else findings.push({ id: check.id, label: check.label, status: r.status, pointsAvailable: Math.round((check.points - pts) * 10) / 10,
       observed: r.evidence.observed, source: r.evidence.source, at: r.evidence.at, method: check.method, qualifier: r.qualifier });
@@ -230,6 +258,7 @@ function gsScoreSnapshot(results) {
   });
   var coverage = totals.applicable ? totals.assessed / totals.applicable : 0;
   var status = coverage >= GS_COVERAGE_COMPLETE ? 'complete' : coverage >= GS_COVERAGE_MINIMUM ? 'provisional' : 'insufficient_data';
+  if (status === 'complete' && provisionalChecks.length) status = 'provisional'; // never "complete" with provisional results
   return {
     version: GS_VERSION,
     status: status,
@@ -241,7 +270,8 @@ function gsScoreSnapshot(results) {
     categories: categories,
     findings: findings,
     strengths: strengths,
-    notAssessed: notAssessed
+    notAssessed: notAssessed,
+    provisionalChecks: provisionalChecks
   };
 }
 
@@ -264,6 +294,9 @@ function gsFormatSummary(s) {
     lines.push('Observed opportunities:');
     s.findings.forEach(function (f) { lines.push('- ' + f.label + ': ' + f.observed + q(f) + ' [' + f.source + ', ' + f.at + ']'); });
   }
+  if (s.provisionalChecks && s.provisionalChecks.length) {
+    lines.push('Provisional results: ' + s.provisionalChecks.map(function (p) { return p.label + ' ' + p.points + '/' + p.max + ' (' + p.qualifier + ')'; }).join('; ') + '.');
+  }
   if (s.notAssessed.length) {
     lines.push('Not yet assessed (no conclusion drawn): ' + s.notAssessed.map(function (n) { return n.label; }).join('; ') + '.');
   }
@@ -275,7 +308,7 @@ if (typeof module !== 'undefined' && module.exports) {
     GS_VERSION: GS_VERSION, GS_CATEGORIES: GS_CATEGORIES, GS_CHECKS: GS_CHECKS,
     GS_INDUSTRY_PROFILES: GS_INDUSTRY_PROFILES, GS_COVERAGE_COMPLETE: GS_COVERAGE_COMPLETE,
     GS_COVERAGE_MINIMUM: GS_COVERAGE_MINIMUM, gsContainsLossClaim: gsContainsLossClaim,
-    gsCheckById: gsCheckById, gsFormQualifier: gsFormQualifier, GS_FORM_UNVERIFIED: GS_FORM_UNVERIFIED, gsNormaliseResult: gsNormaliseResult,
+    gsCheckById: gsCheckById, gsJudgeC4: gsJudgeC4, GS_FORM_UNVERIFIED: GS_FORM_UNVERIFIED, GS_C4_UNVERIFIED_POINTS: GS_C4_UNVERIFIED_POINTS, gsNormaliseResult: gsNormaliseResult,
     gsScoreSnapshot: gsScoreSnapshot, gsFormatSummary: gsFormatSummary
   };
 }

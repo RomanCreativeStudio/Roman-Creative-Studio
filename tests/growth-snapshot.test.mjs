@@ -31,27 +31,64 @@ test('Phase 01 conversion check weights', () => {
     P1: 4, P2: 4, P3: 4, P4: 4, P5: 3, P6: 2, P7: 2, P8: 2 }, 'other categories unchanged for initial calibration');
 });
 
-test('detected third-party form is "present but functionally unverified" unless an authorized test is recorded', () => {
-  const tp = { status: 'pass', evidence: { ...ev('Embedded third-party quote form on /contact'), formType: 'third_party' } };
-  let s = gs.gsScoreSnapshot({ C4: tp });
-  assert.equal(s.strengths[0].qualifier, gs.GS_FORM_UNVERIFIED);
-  assert.match(gs.gsFormatSummary(s), /present but functionally unverified/);
+const authorizedTest = { by: 'owner', at: '2026-12-06', reference: 'written permission from the business; test lead #1' };
+const c4 = (extra, observed = 'Embedded third-party quote form on /contact') =>
+  ({ status: 'pass', evidence: { ...ev(observed), formType: 'third_party', ...extra } });
+const c4pts = (raw) => {
+  const s = gs.gsScoreSnapshot({ C4: raw });
+  return { s, earned: s.categories[0].earned, assessed: s.categories[0].assessed };
+};
 
-  // Claiming it works without an authorized test does not change the wording.
-  s = gs.gsScoreSnapshot({ C4: { status: 'pass', evidence: { ...tp.evidence, functional: true } } });
-  assert.equal(s.strengths[0].qualifier, gs.GS_FORM_UNVERIFIED);
+test('C4 outcomes: 9 tested-working / 5 provisional-unverified / 0 tested-failing / 0 confirmed-absent / unknown otherwise', () => {
+  // Authorized testing confirms functionality → 9.
+  let r = c4pts(c4({ pathway: 'present', functional: true, authorizedTest }));
+  assert.equal(r.earned, 9);
+  assert.match(r.s.strengths[0].qualifier, /confirmed by authorized test/);
+  assert.equal(r.s.provisionalChecks.length, 0);
 
-  // Claiming it is broken without an authorized test is rejected → unknown, no finding.
-  s = gs.gsScoreSnapshot({ C4: { status: 'fail', evidence: { ...tp.evidence, functional: false } } });
-  assert.equal(s.findings.length, 0);
-  assert.match(s.notAssessed.find((n) => n.id === 'C4').reason, /authorized test/);
+  // Present but functionally unverified → 5, explicitly provisional.
+  r = c4pts(c4({ pathway: 'present' }));
+  assert.equal(r.earned, 5);
+  assert.equal(r.s.provisionalChecks.length, 1);
+  assert.match(r.s.findings[0].qualifier, /present but functionally unverified; provisional 5\/9/);
+  assert.match(gs.gsFormatSummary(r.s), /Provisional results: Online quote or booking path 5\/9/);
 
-  // With an owner-authorized test recorded, the verified result is reported.
-  const authorizedTest = { by: 'owner', at: '2026-12-06', reference: 'written authorization from business, test lead #1' };
-  s = gs.gsScoreSnapshot({ C4: { status: 'pass', evidence: { ...tp.evidence, functional: true, authorizedTest } } });
-  assert.match(s.strengths[0].qualifier, /verified by authorized test/);
-  s = gs.gsScoreSnapshot({ C4: { status: 'partial', fraction: 0.5, evidence: { ...tp.evidence, functional: false, authorizedTest } } });
-  assert.equal(s.findings.length, 1);
+  // A "works" claim without an authorized test is still unverified → 5.
+  assert.equal(c4pts(c4({ pathway: 'present', functional: true })).earned, 5);
+
+  // Authorized testing confirms failure → 0, evidenced finding.
+  r = c4pts(c4({ pathway: 'present', functional: false, authorizedTest }));
+  assert.equal(r.earned, 0);
+  assert.equal(r.assessed, 9);
+  assert.match(r.s.findings[0].qualifier, /failure confirmed by authorized test/);
+
+  // Confirmed absence of a usable pathway → 0.
+  r = c4pts(c4({ pathway: 'absent', absenceConfirmed: { by: 'reviewer', at: AT } }, 'No form, booking link or quote page found on manual review'));
+  assert.equal(r.earned, 0);
+  assert.equal(r.assessed, 9);
+
+  // Insufficient evidence → unknown (never 0).
+  for (const [extra, why] of [
+    [{ pathway: 'absent' }, /absence not confirmed/],                       // automated "not detected"
+    [{ pathway: 'present', functional: false }, /without an authorized test/], // unauthorized "broken" claim
+    [{ pathway: 'present', authorizedTest }, /without an outcome/],
+    [{}, /needs evidence.pathway/]
+  ]) {
+    r = c4pts(c4(extra));
+    assert.equal(r.assessed, 0, JSON.stringify(extra));
+    assert.equal(r.s.findings.length, 0);
+    assert.match(r.s.notAssessed.find((n) => n.id === 'C4').reason, why);
+  }
+  assert.equal(c4pts({ status: 'pass' }).assessed, 0, 'no evidence → unknown');
+});
+
+test('a snapshot with a provisional C4 result is never "complete"', () => {
+  const all = Object.fromEntries(gs.GS_CHECKS.map((c) => [c.id, pass()]));
+  all.C4 = c4({ pathway: 'present' });
+  const s = gs.gsScoreSnapshot(all);
+  assert.equal(s.coverage, 1);
+  assert.equal(s.status, 'provisional');
+  assert.equal(s.score, 96);
 });
 
 test('no results at all → no score, everything listed as not assessed, no findings', () => {
@@ -88,6 +125,7 @@ test('not_applicable only where allowed, and removes points from the applicable 
 
 test('coverage gates: provisional and complete', () => {
   const all = Object.fromEntries(gs.GS_CHECKS.map((c) => [c.id, pass()]));
+  all.C4 = c4({ pathway: 'present', functional: true, authorizedTest });
   const full = gs.gsScoreSnapshot(all);
   assert.equal(full.status, 'complete');
   assert.equal(full.score, 100);
@@ -104,13 +142,13 @@ test('coverage gates: provisional and complete', () => {
 test('findings carry the observation and source; partial credit works', () => {
   const s = gs.gsScoreSnapshot({
     C1: fail('No tel: link in homepage HTML'),
-    C4: { status: 'partial', fraction: 0.5, evidence: ev('Contact form found; no scheduling option') },
+    C3: { status: 'partial', fraction: 0.5, evidence: ev('Quote button only in footer') },
     P1: pass('https://')
   });
   assert.equal(s.findings.length, 2);
   assert.equal(s.findings[0].observed, 'No tel: link in homepage HTML');
-  assert.equal(s.findings[1].pointsAvailable, 4.5);
-  assert.equal(s.categories[0].earned, 4.5);
+  assert.equal(s.findings[1].pointsAvailable, 3);
+  assert.equal(s.categories[0].earned, 3);
 });
 
 test('scoring is independent of the technical website score and lead score', () => {
