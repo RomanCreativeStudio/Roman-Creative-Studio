@@ -153,44 +153,7 @@
     });
   });
 
-  /* ── CONTACT FORM VALIDATION ──────────────────────────────── */
-
-  const contactForm = document.querySelector('#contact-form');
-
-  if (contactForm) {
-    contactForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      let valid = true;
-
-      contactForm.querySelectorAll('[required]').forEach(field => {
-        const group = field.closest('.form-group');
-        const error = group?.querySelector('.form-error');
-
-        if (!field.value.trim()) {
-          valid = false;
-          field.classList.add('error');
-          if (error) error.textContent = 'This field is required.';
-        } else {
-          field.classList.remove('error');
-          if (error) error.textContent = '';
-        }
-      });
-
-      if (valid) {
-        const btn = contactForm.querySelector('[type="submit"]');
-        const original = btn.textContent;
-        btn.disabled = true;
-        btn.textContent = 'Sending…';
-        setTimeout(() => {
-          btn.textContent = 'Message Sent!';
-          contactForm.reset();
-          setTimeout(() => {
-            btn.disabled = false;
-            btn.textContent = original;
-          }, 3000);
-        }, 1200);
-      }
-    });
-  }
+  /* Contact, booking and newsletter forms are handled by assets/js/forms.js,
+     which only reports success after the server confirms delivery. */
 
 })();

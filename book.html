@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="rcs-booking-url" content="" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Book a Free Strategy Call — Roman Creative Studio</title>
   <link rel="icon" type="image/svg+xml" href="assets/brand/favicon.svg">
@@ -60,7 +61,7 @@
   <link rel="stylesheet" href="assets/css/tokens.css" />
   <link rel="stylesheet" href="assets/css/base.css" />
   <link rel="stylesheet" href="assets/css/layout.css" />
-  <link rel="stylesheet" href="assets/css/components.css" />
+  <link rel="stylesheet" href="assets/css/components.css?v=20261205" />
 </head>
 <body>
   <a href="#main" class="skip-link">Skip to content</a>
@@ -144,18 +145,34 @@
 
           <div data-animate="fade-up" style="animation-delay: 0.1s;">
             <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: var(--radius-xl); padding: var(--space-8);">
-              <p style="font-weight: 700; color: white; margin-bottom: var(--space-2);">Schedule a Time</p>
-              <p style="color:rgba(255,255,255,0.5);font-size:var(--text-sm);margin-bottom:var(--space-6);">We'll confirm within 4 business hours.</p>
-              <form id="book-form" novalidate style="display: flex; flex-direction: column; gap: var(--space-4);">
-                <div class="form-group"><label class="form-label" for="book-first" style="color:white;">First Name *</label><input class="form-input" type="text" id="book-first" required placeholder="Jane" /></div>
-                <div class="form-group"><label class="form-label" for="book-email" style="color:white;">Email Address *</label><input class="form-input" type="email" id="book-email" required placeholder="jane@yourbusiness.com" /></div>
-                <div class="form-group"><label class="form-label" for="book-org" style="color:white;">Business Name *</label><input class="form-input" type="text" id="book-org" required placeholder="Bright Smile Dental" /></div>
-                <div class="form-group"><label class="form-label" for="book-goal" style="color:white;">Primary Goal</label><input class="form-input" type="text" id="book-goal" placeholder="e.g. More patient bookings, new website" /></div>
+              <h2 class="h4" style="font-weight: 700; color: white; margin-bottom: var(--space-2);">Request a Call Time</h2>
+              <p style="color:rgba(255,255,255,0.6);font-size:var(--text-sm);margin-bottom:var(--space-6);">Tell us when suits you. This sends an appointment <strong>request</strong>: your call is booked once we email you a confirmed time, usually within 4 business hours.</p>
+              <p data-booking-link hidden style="font-size:var(--text-sm);margin-bottom:var(--space-6);"><a href="#" style="color: var(--color-gold-400);">Prefer to pick an exact time yourself? Book instantly &rarr;</a></p>
+              <form id="book-form" data-inquiry="booking" data-success="book-success" method="post" action="/api/inquiry" novalidate style="display: flex; flex-direction: column; gap: var(--space-4);">
+                <div class="form-group"><label class="form-label" for="book-first" style="color:white;">First Name *</label><input class="form-input" type="text" id="book-first" name="firstName" autocomplete="given-name" required maxlength="80" placeholder="Jane" /></div>
+                <div class="form-group"><label class="form-label" for="book-email" style="color:white;">Email Address *</label><input class="form-input" type="email" id="book-email" name="email" autocomplete="email" required maxlength="254" placeholder="jane@yourbusiness.com" /></div>
+                <div class="form-group"><label class="form-label" for="book-phone" style="color:white;">Phone (optional)</label><input class="form-input" type="tel" id="book-phone" name="phone" autocomplete="tel" maxlength="25" placeholder="(555) 000-0000" /></div>
+                <div class="form-group"><label class="form-label" for="book-org" style="color:white;">Business Name *</label><input class="form-input" type="text" id="book-org" name="organization" autocomplete="organization" required maxlength="150" placeholder="Bright Smile Dental" /></div>
+                <div class="form-group"><label class="form-label" for="book-date" style="color:white;">Preferred Date (Mon&ndash;Fri) *</label><input class="form-input" type="date" id="book-date" name="preferredDate" required /></div>
+                <div class="form-group"><label class="form-label" for="book-time" style="color:white;">Preferred Time *</label>
+                  <select class="form-input form-select" id="book-time" name="preferredTime" required>
+                    <option value="" disabled selected>Select a time of day</option>
+                    <option value="morning">Morning (9am &ndash; 12pm)</option>
+                    <option value="midday">Midday (12pm &ndash; 2pm)</option>
+                    <option value="afternoon">Afternoon (2pm &ndash; 5pm)</option>
+                    <option value="flexible">I&rsquo;m flexible</option>
+                  </select>
+                  <p class="form-hint" style="color:rgba(255,255,255,0.45);font-size:var(--text-xs);">Times are in your local time zone, which we record automatically.</p>
+                </div>
+                <div class="form-group"><label class="form-label" for="book-goal" style="color:white;">Primary Goal</label><input class="form-input" type="text" id="book-goal" name="goal" maxlength="500" placeholder="e.g. More patient bookings, new website" /></div>
+                <div class="hp-field" aria-hidden="true"><label for="book-hp">Leave this field empty</label><input type="text" id="book-hp" name="company_website" tabindex="-1" autocomplete="off" /></div>
+                <noscript><p class="form-status form-status--error">This form needs JavaScript to send. Please email <a href="mailto:Alexander@romancreativestudio.co">Alexander@romancreativestudio.co</a> instead.</p></noscript>
                 <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Request My Free Strategy Call</button>
+                <p style="color:rgba(255,255,255,0.4);font-size:var(--text-xs);text-align:center;">See our <a href="privacy.html" style="color: inherit; text-decoration: underline;">Privacy Policy</a> for how we use your details.</p>
               </form>
-              <div id="book-success" style="display:none;text-align:center;padding:var(--space-8) 0;">
-                <p style="color:white;font-weight:700;font-size:var(--text-xl);margin-bottom:var(--space-2);">Request Received!</p>
-                <p style="color:rgba(255,255,255,0.7);">We'll be in touch within 4 business hours to confirm your call time.</p>
+              <div id="book-success" hidden role="status" style="text-align:center;padding:var(--space-8) 0;">
+                <p style="color:white;font-weight:700;font-size:var(--text-xl);margin-bottom:var(--space-2);">Request Received &mdash; Not Yet Confirmed</p>
+                <p style="color:rgba(255,255,255,0.7);" data-success-message>Your appointment request was received. This is not a confirmed appointment yet: we will email you to confirm a specific time.</p>
               </div>
               <p style="color:rgba(255,255,255,0.35);font-size:var(--text-xs);margin-top:var(--space-4);text-align:center;">100% Free &middot; No Credit Card &middot; No Commitment</p>
             </div>
@@ -169,7 +186,7 @@
       <div class="footer-bottom"><p>&copy; 2025 Roman Creative Studio. All rights reserved.</p><ul class="footer-bottom-links"><li><a href="privacy.html">Privacy Policy</a></li><li><a href="terms.html">Terms of Service</a></li></ul></div>
     </div>
   </footer>
-  <script src="assets/js/main.js"></script>
-  <script>const bookForm=document.getElementById('book-form');const bookSuccess=document.getElementById('book-success');if(bookForm){bookForm.addEventListener('submit',function(e){e.preventDefault();let valid=true;bookForm.querySelectorAll('[required]').forEach(function(field){if(!field.value.trim()){valid=false;field.classList.add('error');}else{field.classList.remove('error');}});if(valid){bookForm.style.display='none';bookSuccess.style.display='block';}});}</script>
+  <script src="assets/js/main.js?v=20261205"></script>
+  <script src="assets/js/forms.js?v=20261205"></script>
 </body>
 </html>

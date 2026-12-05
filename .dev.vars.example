@@ -1,0 +1,11 @@
+# Local-only secrets for `wrangler pages dev` (copy to .dev.vars, never commit).
+# In production set these in Cloudflare: Pages project → Settings →
+# Variables and Secrets (type "Secret" for the two CRM values).
+CRM_WEBHOOK_URL=https://script.google.com/macros/s/REPLACE_WITH_DEPLOYMENT_ID/exec
+CRM_WEBHOOK_SECRET=REPLACE_WITH_AT_LEAST_32_RANDOM_CHARACTERS
+# Optional
+# TURNSTILE_SECRET_KEY=
+# REQUIRE_TURNSTILE=true
+# CONTACT_FALLBACK_EMAIL=Alexander@romancreativestudio.co
+# ALLOWED_ORIGINS=https://romancreativestudio.co,https://www.romancreativestudio.co
+# RATE_LIMIT_SALT=

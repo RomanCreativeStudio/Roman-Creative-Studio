@@ -60,7 +60,7 @@
   <link rel="stylesheet" href="assets/css/tokens.css" />
   <link rel="stylesheet" href="assets/css/base.css" />
   <link rel="stylesheet" href="assets/css/layout.css" />
-  <link rel="stylesheet" href="assets/css/components.css" />
+  <link rel="stylesheet" href="assets/css/components.css?v=20261205" />
 </head>
 <body>
 
@@ -160,7 +160,8 @@
           </p>
 
           <!-- Email signup -->
-          <form id="blog-signup" style="display: flex; gap: var(--space-3); max-width: 440px; margin: 0 auto;" novalidate>
+          <form id="blog-signup" data-inquiry="newsletter" data-success="signup-success" method="post" action="/api/inquiry" style="display: flex; flex-wrap: wrap; gap: var(--space-3); max-width: 440px; margin: 0 auto;" novalidate>
+            <div class="hp-field" aria-hidden="true"><label for="blog-hp">Leave this field empty</label><input type="text" id="blog-hp" name="company_website" tabindex="-1" autocomplete="off" /></div>
             <input
               type="email"
               id="blog-email"
@@ -168,18 +169,20 @@
               class="form-input"
               placeholder="your@email.com"
               required
-              style="flex: 1;"
+              autocomplete="email"
+              maxlength="254"
+              style="flex: 1; min-width: 200px;"
               aria-label="Email address"
             />
             <button type="submit" class="btn btn-primary" style="white-space: nowrap;">
               Notify Me
             </button>
           </form>
-          <p style="color: rgba(240,239,233,0.40); font-size: var(--text-xs); margin-top: var(--space-3);">No spam. Unsubscribe anytime.</p>
+          <p style="color: rgba(240,239,233,0.40); font-size: var(--text-xs); margin-top: var(--space-3);">By subscribing you agree to receive occasional emails from Roman Creative Studio. No spam. Unsubscribe anytime. <a href="privacy.html" style="color: inherit; text-decoration: underline;">Privacy Policy</a>.</p>
 
           <!-- Success state -->
-          <div id="signup-success" style="display: none; margin-top: var(--space-4);">
-            <p style="color: #D4AF37; font-weight: 600; font-size: var(--text-sm);">&#10003; You're on the list — we'll email you when we publish.</p>
+          <div id="signup-success" hidden role="status" style="margin-top: var(--space-4);">
+            <p style="color: #D4AF37; font-weight: 600; font-size: var(--text-sm);">&#10003; <span data-success-message>You're on the list — we'll email you when we publish.</span></p>
           </div>
         </div>
 
@@ -325,17 +328,7 @@
     </div>
   </footer>
 
-  <script src="assets/js/main.js"></script>
-  <script>
-    const form = document.getElementById('blog-signup');
-    const success = document.getElementById('signup-success');
-    if (form) {
-      form.addEventListener('submit', function(e) {
-        e.preventDefault();
-        form.style.display = 'none';
-        success.style.display = 'block';
-      });
-    }
-  </script>
+  <script src="assets/js/main.js?v=20261205"></script>
+  <script src="assets/js/forms.js?v=20261205"></script>
 </body>
 </html>

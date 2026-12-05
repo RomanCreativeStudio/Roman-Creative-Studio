@@ -1843,3 +1843,26 @@
   margin-bottom: var(--space-6);
   line-height: var(--leading-relaxed);
 }
+
+/* ── Inquiry form states (assets/js/forms.js) ─────────────── */
+[hidden] { display: none !important; }
+.hp-field {
+  position: absolute !important;
+  left: -10000px !important;
+  width: 1px; height: 1px; overflow: hidden;
+}
+.form-status {
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md, 8px);
+}
+.form-status--error {
+  color: #FFD7D7;
+  background: rgba(220, 53, 69, 0.14);
+  border: 1px solid rgba(220, 53, 69, 0.55);
+}
+.form-status--error a { color: inherit; text-decoration: underline; }
+.form-error:empty { display: none; }
+.form-error { color: #FF9C9C; }
+.form-turnstile { min-height: 65px; }
