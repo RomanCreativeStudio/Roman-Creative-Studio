@@ -82,7 +82,7 @@ function prepareProspectNextActions_(ss) {
 
     const status = String(row[idx['Status']] || '').trim().toLowerCase();
     const archived = String(row[idx['Archived Date']] || '').trim();
-    if (archived || ['won', 'closed — lost', 'closed — not interested', 'do not contact'].indexOf(status) !== -1) return;
+    if (archived || ['won', 'closed — lost', 'closed — not interested', 'do not contact', 'archived'].indexOf(status) !== -1) return;
 
     const next = row[idx['Next Follow Up']];
     if (next instanceof Date && !isNaN(next.getTime())) return;
@@ -133,7 +133,7 @@ function syncFollowUpsFromProspects_(ss) {
     if (!business || !(next instanceof Date) || isNaN(next.getTime())) return;
     const status = pIdx['Status'] !== undefined ? String(row[pIdx['Status']] || '').trim().toLowerCase() : '';
     const archived = pIdx['Archived Date'] !== undefined ? String(row[pIdx['Archived Date']] || '').trim() : '';
-    if (archived || ['won', 'closed — lost', 'closed — not interested', 'do not contact'].indexOf(status) !== -1) return;
+    if (archived || ['won', 'closed — lost', 'closed — not interested', 'do not contact', 'archived'].indexOf(status) !== -1) return;
     desired[business.toLowerCase()] = {business: business, date: next};
   });
 
@@ -187,7 +187,7 @@ function countActionableProspects_(ss) {
     const business = String(row[idx['Business']] || '').trim();
     const status = idx['Status'] !== undefined ? String(row[idx['Status']] || '').trim().toLowerCase() : '';
     const archived = idx['Archived Date'] !== undefined ? String(row[idx['Archived Date']] || '').trim() : '';
-    return business && !archived && ['won', 'closed — lost', 'closed — not interested', 'do not contact'].indexOf(status) === -1;
+    return business && !archived && ['won', 'closed — lost', 'closed — not interested', 'do not contact', 'archived'].indexOf(status) === -1;
   }).length;
 }
 

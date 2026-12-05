@@ -136,6 +136,12 @@ function importProspectsFromCsv_(csvText) {
   const batchKeys = {};
   const newRows = [];
 
+  // CRM_Suppression.gs: wider duplicate matching + never re-import archived,
+  // Do Not Contact or closed prospects (guarded so this file still works
+  // without CRM_Suppression.gs in the project).
+  const guard = typeof prepareImportGuard_ === 'function' ? prepareImportGuard_() : null;
+  result.suppressed = 0;
+
   for (let r = 1; r < rows.length; r++) {
     const csvRow = rows[r];
     const isBlankRow = csvRow.every(function (cell) { return String(cell).trim() === ''; });
@@ -160,6 +166,21 @@ function importProspectsFromCsv_(csvText) {
     if (existingKeys[key] || batchKeys[key]) {
       result.skipped++;
       continue;
+    }
+    if (guard) {
+      const matchRecord = importRowToMatchRecord_(targetHeaders, mappedRow);
+      const verdict = guard.classify(matchRecord);
+      if (verdict === 'suppressed') {
+        result.skipped++;
+        result.suppressed++;
+        result.errorMessages.push('Row ' + (r + 1) + ': "' + businessValue + '" matches an archived, Do Not Contact or closed prospect — not re-imported.');
+        continue;
+      }
+      if (verdict === 'duplicate') {
+        result.skipped++;
+        continue;
+      }
+      guard.add(matchRecord);
     }
     batchKeys[key] = true;
     newRows.push(mappedRow);
@@ -212,6 +233,7 @@ const IMPORT_DIALOG_HTML = '<!DOCTYPE html><html><head><base target="_top">' +
   '      btn.disabled = false;' +
   '      var html = "<strong>Imported:</strong> " + result.imported +' +
   '        "<br><strong>Skipped (duplicates):</strong> " + result.skipped +' +
+  '        (result.suppressed ? "<br><strong>Of which protected (archived / Do Not Contact / closed):</strong> " + result.suppressed : "") +' +
   '        "<br><strong>Errors:</strong> " + result.errors;' +
   '      if (result.ignoredColumns && result.ignoredColumns.length) {' +
   '        html += "<br><br>Columns not imported (no matching Prospects field): " + result.ignoredColumns.join(", ");' +

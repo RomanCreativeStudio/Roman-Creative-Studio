@@ -1,0 +1,555 @@
+diff --git a/crm/CRM_Import.gs b/crm/CRM_Import.gs
+index eff69d6..5afcb6c 100644
+--- a/crm/CRM_Import.gs
++++ b/crm/CRM_Import.gs
+@@ -136,6 +136,12 @@ function importProspectsFromCsv_(csvText) {
+   const batchKeys = {};
+   const newRows = [];
+ 
++  // CRM_Suppression.gs: wider duplicate matching + never re-import archived,
++  // Do Not Contact or closed prospects (guarded so this file still works
++  // without CRM_Suppression.gs in the project).
++  const guard = typeof prepareImportGuard_ === 'function' ? prepareImportGuard_() : null;
++  result.suppressed = 0;
++
+   for (let r = 1; r < rows.length; r++) {
+     const csvRow = rows[r];
+     const isBlankRow = csvRow.every(function (cell) { return String(cell).trim() === ''; });
+@@ -166,6 +172,21 @@ function importProspectsFromCsv_(csvText) {
+       result.skipped++;
+       continue;
+     }
++    if (guard) {
++      const matchRecord = importRowToMatchRecord_(targetHeaders, mappedRow);
++      const verdict = guard.classify(matchRecord);
++      if (verdict === 'suppressed') {
++        result.skipped++;
++        result.suppressed++;
++        result.errorMessages.push('Row ' + (r + 1) + ': "' + businessValue + '" matches an archived, Do Not Contact or closed prospect — not re-imported.');
++        continue;
++      }
++      if (verdict === 'duplicate') {
++        result.skipped++;
++        continue;
++      }
++      guard.add(matchRecord);
++    }
+     batchKeys[key] = true;
+     newRows.push(mappedRow);
+   }
+@@ -231,6 +252,7 @@ const IMPORT_DIALOG_HTML = '<!DOCTYPE html><html><head><base target="_top">' +
+   '      btn.disabled = false;' +
+   '      var html = "<strong>Imported:</strong> " + result.imported +' +
+   '        "<br><strong>Skipped (duplicates):</strong> " + result.skipped +' +
++  '        (result.suppressed ? "<br><strong>Of which protected (archived / Do Not Contact / closed):</strong> " + result.suppressed : "") +' +
+   '        "<br><strong>Errors:</strong> " + result.errors;' +
+   '      if (result.ignoredColumns && result.ignoredColumns.length) {' +
+   '        html += "<br><br>Columns not imported (no matching Prospects field): " + result.ignoredColumns.join(", ");' +
+diff --git a/crm/CRM_Suppression.gs b/crm/CRM_Suppression.gs
+new file mode 100644
+index 0000000..cf4f345
+--- /dev/null
++++ b/crm/CRM_Suppression.gs
+@@ -0,0 +1,256 @@
++/**
++ * CRM_Suppression.gs — Import guard, Suppression List and sync controls
++ * (Reconstruction Phase 00 containment)
++ * ---------------------------------------------------------------------------
++ * Purpose: make sure no import path (the "Import Prospects..." dialog, "Sync
++ * Prospects", or the hourly Auto Sync, which all go through
++ * importProspectsFromCsv_ in CRM_Import.gs) can bring back a prospect that
++ * was archived, marked Do Not Contact, or closed (lost / not interested).
++ *
++ * The original duplicate check matched only exact "Business|Website" text,
++ * so a prospect came back as a brand-new lead when:
++ *   - the CSV spelled the website differently (https://www.x.com/ vs x.com),
++ *   - the business name changed slightly ("Chen Dental, PLLC"),
++ *   - a website was added later to a row that had none, or
++ *   - the archived row was deleted from Prospects.
++ *
++ * This file adds:
++ *   1. Wider matching. Organisation identity = website domain or normalised
++ *      business name + city: a match with an existing Prospects row means
++ *      "duplicate, skip". Contact identity = email or phone digits: these
++ *      only SUPPRESS (a Do Not Contact applies to that person and channel),
++ *      they never make two different organisations duplicates, because one
++ *      person can legitimately be the contact for several organisations.
++ *   2. A "Suppression List" sheet: an append-only, permanent record of every
++ *      archived / Do Not Contact / closed prospect's identifiers. Rows are
++ *      added automatically before each import, so a match is still blocked
++ *      even if the Prospects row is later deleted. Owners may add rows by
++ *      hand (for example an opt-out received by phone).
++ *   3. A sync off switch: Script Property PROSPECT_SYNC_DISABLED = true stops
++ *      "Sync Prospects" and Auto Sync before any GitHub request.
++ *   4. reconcileProspectsCsvFromGithub(): READ-ONLY comparison of the GitHub
++ *      CSV against the CRM, for the migration away from storing prospects in
++ *      GitHub. Writes nothing.
++ *
++ * Never edits or deletes an existing Prospects row. The only writes are
++ * appends to the Suppression List sheet (created on first use).
++ */
++
++const SUPPRESSION_SHEET_NAME = 'Suppression List';
++const SUPPRESSION_HEADERS = ['Added', 'Business', 'City', 'Website Domain', 'Email', 'Phone', 'Reason', 'Source'];
++const SUPPRESSED_PROSPECT_STATUSES = ['archived', 'do not contact', 'closed — lost', 'closed — not interested'];
++
++// ── Normalisation ──────────────────────────────────────────────────────────
++
++function suppNormDomain_(value) {
++  let s = String(value || '').trim().toLowerCase();
++  if (!s) return '';
++  s = s.replace(/^[a-z]+:\/\//, '').replace(/^www\./, '');
++  s = s.split(/[\/?#]/)[0].replace(/:\d+$/, '').replace(/\.+$/, '');
++  return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(s) ? s : '';
++}
++
++function suppNormEmail_(value) {
++  const s = String(value || '').trim().toLowerCase();
++  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : '';
++}
++
++function suppNormPhone_(value) {
++  let d = String(value || '').replace(/\D/g, '');
++  if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);
++  return d.length >= 10 ? d : '';
++}
++
++const SUPP_NAME_SUFFIXES = ['llc', 'inc', 'pllc', 'pa', 'pc', 'co', 'corp', 'corporation', 'ltd', 'company',
++  'dds', 'dmd', 'md', 'the'];
++
++function suppNormName_(value) {
++  let s = String(value || '').toLowerCase().replace(/&/g, ' and ');
++  s = s.replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
++  const words = s.split(' ').filter(function (w) { return w && SUPP_NAME_SUFFIXES.indexOf(w) === -1; });
++  return words.join(' ');
++}
++
++/** Identity keys for one prospect-like record {business, city, website, email, phone}. */
++function prospectMatchKeys_(rec) {
++  const keys = [];
++  const d = suppNormDomain_(rec.website);
++  const e = suppNormEmail_(rec.email);
++  const p = suppNormPhone_(rec.phone);
++  const n = suppNormName_(rec.business);
++  if (d) keys.push('d:' + d);
++  if (e) keys.push('e:' + e);
++  if (p) keys.push('p:' + p);
++  if (n) keys.push('n:' + n + '|' + String(rec.city || '').trim().toLowerCase());
++  return keys;
++}
++
++/** Organisation keys (domain, name+city) decide duplicates; contact keys only suppress. */
++function suppIsOrgKey_(key) {
++  return key.indexOf('d:') === 0 || key.indexOf('n:') === 0;
++}
++
++function isSuppressedProspectStatus_(status, archivedDate) {
++  return SUPPRESSED_PROSPECT_STATUSES.indexOf(String(status || '').trim().toLowerCase()) !== -1 ||
++    String(archivedDate || '').trim() !== '';
++}
++
++// ── Sheet access ───────────────────────────────────────────────────────────
++
++function suppReadTable_(sheet) {
++  if (!sheet || sheet.getLastRow() < 1) return { headers: [], rows: [] };
++  const lastRow = sheet.getLastRow();
++  const lastCol = sheet.getLastColumn ? sheet.getLastColumn() : 0;
++  if (!lastCol) return { headers: [], rows: [] };
++  const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
++  return { headers: values[0].map(function (h) { return String(h).trim(); }), rows: values.slice(1) };
++}
++
++function suppRecordFromRow_(headers, row) {
++  const get = function (name) { const i = headers.indexOf(name); return i === -1 ? '' : row[i]; };
++  return {
++    business: get('Business'), city: get('City'), website: get('Website') || get('Website Domain'),
++    email: get('Email'), phone: get('Phone'), status: get('Status'), archivedDate: get('Archived Date')
++  };
++}
++
++function ensureSuppressionSheet_(ss) {
++  let sheet = ss.getSheetByName(SUPPRESSION_SHEET_NAME);
++  if (!sheet) sheet = ss.insertSheet(SUPPRESSION_SHEET_NAME);
++  if (sheet.getLastRow() === 0) {
++    sheet.getRange(1, 1, 1, SUPPRESSION_HEADERS.length).setValues([SUPPRESSION_HEADERS])
++      .setFontWeight('bold').setBackground('#1a1a2e').setFontColor('#ffffff');
++    if (sheet.setFrozenRows) sheet.setFrozenRows(1);
++  }
++  return sheet;
++}
++
++// ── Import guard ───────────────────────────────────────────────────────────
++
++/**
++ * Builds the guard used by importProspectsFromCsv_.
++ * options.persist (default true): append newly protected prospects to the
++ * Suppression List before classifying. Pass false for read-only use.
++ * Returns { classify(rec) -> 'suppressed' | 'duplicate' | 'new', add(rec), stats }.
++ */
++function prepareImportGuard_(options) {
++  const persist = !options || options.persist !== false;
++  const ss = SpreadsheetApp.getActiveSpreadsheet();
++  const index = {}; // key -> 'suppressed' | 'existing'
++  const stats = { suppressionRowsAdded: 0 };
++
++  const suppSheet = persist ? ensureSuppressionSheet_(ss) : ss.getSheetByName(SUPPRESSION_SHEET_NAME);
++  const supp = suppReadTable_(suppSheet);
++  supp.rows.forEach(function (row) {
++    prospectMatchKeys_(suppRecordFromRow_(supp.headers, row)).forEach(function (k) { index[k] = 'suppressed'; });
++  });
++
++  const prospects = suppReadTable_(ss.getSheetByName('Prospects'));
++  const toAppend = [];
++  const now = new Date();
++  prospects.rows.forEach(function (row) {
++    const rec = suppRecordFromRow_(prospects.headers, row);
++    const keys = prospectMatchKeys_(rec);
++    if (!keys.length) return;
++    if (isSuppressedProspectStatus_(rec.status, rec.archivedDate)) {
++      const alreadyListed = keys.some(function (k) { return index[k] === 'suppressed'; });
++      keys.forEach(function (k) { index[k] = 'suppressed'; });
++      if (!alreadyListed) {
++        toAppend.push([now, rec.business, rec.city, suppNormDomain_(rec.website), suppNormEmail_(rec.email),
++          suppNormPhone_(rec.phone), String(rec.status || 'Archived'), 'Prospects (automatic)']);
++      }
++    } else {
++      keys.forEach(function (k) { if (index[k] !== 'suppressed' && suppIsOrgKey_(k)) index[k] = 'existing'; });
++    }
++  });
++
++  if (persist && toAppend.length) {
++    suppSheet.getRange(suppSheet.getLastRow() + 1, 1, toAppend.length, SUPPRESSION_HEADERS.length).setValues(toAppend);
++    stats.suppressionRowsAdded = toAppend.length;
++  }
++
++  return {
++    stats: stats,
++    classify: function (rec) {
++      const keys = prospectMatchKeys_(rec);
++      if (keys.some(function (k) { return index[k] === 'suppressed'; })) return 'suppressed';
++      if (keys.some(function (k) { return index[k] === 'existing'; })) return 'duplicate';
++      return 'new';
++    },
++    add: function (rec) {
++      prospectMatchKeys_(rec).forEach(function (k) { if (!index[k] && suppIsOrgKey_(k)) index[k] = 'existing'; });
++    }
++  };
++}
++
++/** Maps an import row (array aligned to targetHeaders) to a match record. */
++function importRowToMatchRecord_(targetHeaders, mappedRow) {
++  const get = function (name) { const i = targetHeaders.indexOf(name); return i === -1 ? '' : mappedRow[i]; };
++  return { business: get('Business'), city: get('City'), website: get('Website'), email: get('Email'), phone: get('Phone') };
++}
++
++// ── Sync off switch ────────────────────────────────────────────────────────
++
++function isProspectSyncDisabled_() {
++  const v = String(PropertiesService.getScriptProperties().getProperty('PROSPECT_SYNC_DISABLED') || '').trim().toLowerCase();
++  return v === 'true' || v === 'yes' || v === '1';
++}
++
++const PROSPECT_SYNC_DISABLED_MESSAGE =
++  'GitHub prospect sync is turned off (Script Property PROSPECT_SYNC_DISABLED). ' +
++  'The CRM sheet is the system of record: add new prospects with "Import Prospects..." or directly in Prospects.';
++
++// ── Migration helper (read-only) ───────────────────────────────────────────
++
++/**
++ * READ-ONLY. Compares outreach/prospects.csv on GitHub with the CRM and logs
++ * how many CSV rows are already in Prospects, protected by suppression, or
++ * missing. Run from the Apps Script editor before turning off GitHub sync.
++ * Writes nothing to any sheet. Works with either CRM_Sync.gs version (with
++ * or without getGithubToken_).
++ */
++function reconcileProspectsCsvFromGithub() {
++  const token = typeof getGithubToken_ === 'function' ? getGithubToken_() : undefined;
++  const sha = getLatestProspectsCommitSha_(token);
++  if (!sha.ok) { Logger.log('Reconciliation stopped: ' + sha.message); return { ok: false, message: sha.message }; }
++  const raw = fetchRawFileAtCommit_(sha.sha, token);
++  if (!raw.ok) { Logger.log('Reconciliation stopped: ' + raw.message); return { ok: false, message: raw.message }; }
++  const report = reconcileProspectsCsv_(raw.csvText);
++  report.commit = sha.sha;
++  Logger.log(JSON.stringify(report, null, 2));
++  return report;
++}
++
++function reconcileProspectsCsv_(csvText) {
++  const rows = parseCsv_(csvText);
++  const report = { ok: true, csvRows: 0, inCrm: 0, suppressed: 0, missing: 0, missingBusinesses: [] };
++  if (!rows.length) return report;
++  const prospectsDef = SHEET_DEFS.find(function (d) { return d.name === 'Prospects'; });
++  const target = prospectsDef.headers;
++  const csvHeaders = rows[0].map(function (h) { return String(h).trim(); });
++  const colFor = function (name) {
++    let i = csvHeaders.findIndex(function (h) { return h.toLowerCase() === name.toLowerCase(); });
++    if (i === -1) {
++      Object.keys(IMPORT_HEADER_ALIASES).forEach(function (alias) {
++        if (IMPORT_HEADER_ALIASES[alias] === name && i === -1) i = csvHeaders.indexOf(alias);
++      });
++    }
++    return i;
++  };
++  const cols = {}; ['Business', 'City', 'Website', 'Email', 'Phone'].forEach(function (n) { cols[n] = colFor(n); });
++  const guard = prepareImportGuard_({ persist: false });
++  for (let r = 1; r < rows.length; r++) {
++    const row = rows[r];
++    if (row.every(function (c) { return String(c).trim() === ''; })) continue;
++    const pick = function (n) { return cols[n] === -1 ? '' : row[cols[n]]; };
++    const rec = { business: pick('Business'), city: pick('City'), website: pick('Website'), email: pick('Email'), phone: pick('Phone') };
++    if (!String(rec.business).trim()) continue;
++    report.csvRows++;
++    const verdict = guard.classify(rec);
++    if (verdict === 'suppressed') report.suppressed++;
++    else if (verdict === 'duplicate') report.inCrm++;
++    else { report.missing++; report.missingBusinesses.push(String(rec.business)); }
++  }
++  void target;
++  return report;
++}
+diff --git a/crm/CRM_Sync.gs b/crm/CRM_Sync.gs
+index c6d438a..9d53dc7 100644
+--- a/crm/CRM_Sync.gs
++++ b/crm/CRM_Sync.gs
+@@ -207,6 +207,12 @@ function runProspectsSync_(interactive) {
+ 
+   // Required, checked before any GitHub request is attempted — never falls
+   // back to an unauthenticated call, and never retries one on a schedule.
++  // CRM_Suppression.gs off switch, checked before any GitHub request.
++  if (typeof isProspectSyncDisabled_ === 'function' && isProspectSyncDisabled_()) {
++    reportSyncResult_(interactive, PROSPECT_SYNC_DISABLED_MESSAGE);
++    return;
++  }
++
+   const token = getGithubToken_();
+   if (!token) {
+     reportSyncResult_(interactive, 'GitHub sync requires GITHUB_TOKEN in Apps Script → Project Settings → Script Properties.');
+diff --git a/tests/audit_workflow_dryrun.js b/tests/audit_workflow_dryrun.js
+index 7102a9f..a2a3068 100644
+--- a/tests/audit_workflow_dryrun.js
++++ b/tests/audit_workflow_dryrun.js
+@@ -190,7 +190,7 @@ global.HtmlService = { createHtmlOutput: function () { return { setWidth: functi
+ // ---------------------------------------------------------------------------
+ 
+ const FILES = [
+-  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs',
++  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs', 'CRM_Suppression.gs',
+   'CRM_Actions.gs', 'CRM_Sync.gs', 'CRM_Audits.gs', 'CRM_Outreach.gs', 'CRM_OutreachWorkflow.gs',
+   'CRM_Scoring.gs', 'CRM_CommandCenter.gs', 'CRM_Analytics.gs', 'CRM_Health.gs',
+   'CRM_Automation.gs', 'CRM_NextAction.gs'
+diff --git a/tests/crm_suppression.test.mjs b/tests/crm_suppression.test.mjs
+new file mode 100644
+index 0000000..e56189a
+--- /dev/null
++++ b/tests/crm_suppression.test.mjs
+@@ -0,0 +1,145 @@
++// Tests crm/CRM_Suppression.gs together with the real CRM_Builder.gs and
++// CRM_Import.gs, in a vm sandbox with a minimal Sheets mock.
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import fs from 'node:fs';
++import vm from 'node:vm';
++
++const CRM_FILES = ['crm/CRM_Builder.gs', 'crm/CRM_Import.gs', 'crm/CRM_Suppression.gs'];
++
++function makeSheet(name, rows = []) {
++  const data = rows.map((r) => r.slice());
++  return {
++    name, data,
++    getLastRow: () => data.length,
++    getLastColumn: () => data.reduce((m, r) => Math.max(m, r.length), 0),
++    getRange: (r, c, nr = 1, nc = 1) => ({
++      getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (data[r - 1 + i] || [])[c - 1 + j] ?? '')),
++      setValues(v) { v.forEach((row, i) => { const t = data[r - 1 + i] || (data[r - 1 + i] = []); row.forEach((x, j) => { t[c - 1 + j] = x; }); }); return this; },
++      setFontWeight() { return this; }, setBackground() { return this; }, setFontColor() { return this; }
++    }),
++    setFrozenRows() {}
++  };
++}
++
++function load({ prospects = [], suppression = null, props = {} } = {}) {
++  const sheets = {};
++  const ctx = { console, Logger: { log() {} } };
++  vm.createContext(ctx);
++  for (const f of CRM_FILES) vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: f });
++  const headers = vm.runInContext("SHEET_DEFS.find(function (d) { return d.name === 'Prospects'; }).headers", ctx);
++  const toRow = (o) => headers.map((h) => o[h] ?? '');
++  sheets.Prospects = makeSheet('Prospects', [headers, ...prospects.map(toRow)]);
++  if (suppression) sheets['Suppression List'] = makeSheet('Suppression List', suppression);
++  Object.assign(ctx, {
++    SpreadsheetApp: {
++      getActiveSpreadsheet: () => ({ getSheetByName: (n) => sheets[n] || null, insertSheet: (n) => (sheets[n] = makeSheet(n)) })
++    },
++    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null }) },
++    applyBasicFilter_() {}, autoResizeColumns_() {}
++  });
++  return { ctx, sheets, headers, rowsOf: () => sheets.Prospects.data.slice(1).map((r) => Object.fromEntries(headers.map((h, i) => [h, r[i]]))) };
++}
++
++const CSV_HEADER = 'Business Name,Industry,City,Website,Owner/Contact,Email,Phone';
++const csv = (...lines) => [CSV_HEADER, ...lines].join('\n');
++
++test('archived prospect is not re-imported even with a differently written website', () => {
++  const env = load({ prospects: [{ Business: 'Chen Dental', City: 'Sebring', Website: 'chendental.com', Status: 'Archived', 'Archived Date': '2026-11-01' }] });
++  const res = env.ctx.importProspectsFromCsv_(csv('"Chen Dental, PLLC",Dentists,Sebring,https://www.chendental.com/,,,'));
++  assert.equal(res.imported, 0);
++  assert.equal(res.suppressed, 1);
++  assert.equal(env.rowsOf().length, 1);
++});
++
++test('Do Not Contact matched by phone or email', () => {
++  const env = load({ prospects: [{ Business: 'Acme Roofing', City: 'Avon Park', Phone: '(863) 555-0101', Email: 'hi@acme.example', Status: 'Do Not Contact' }] });
++  const res = env.ctx.importProspectsFromCsv_(csv(
++    'Acme Roofing & Repair,Home Services,Sebring,acmeroof.example,,,+1 863-555-0101',
++    'Totally Different Name,Home Services,Lake Placid,other.example,,HI@ACME.EXAMPLE,'
++  ));
++  assert.equal(res.imported, 0);
++  assert.equal(res.suppressed, 2);
++});
++
++test('closed statuses are protected; active prospects are plain duplicates', () => {
++  const env = load({ prospects: [
++    { Business: 'Lost Co', City: 'X', Website: 'lost.example', Status: 'Closed — Lost' },
++    { Business: 'Nope Co', City: 'X', Website: 'nope.example', Status: 'Closed — Not Interested' },
++    { Business: 'Active Co', City: 'X', Website: 'active.example', Status: 'Contacted' }
++  ] });
++  const res = env.ctx.importProspectsFromCsv_(csv(
++    'Lost Co,,X,http://lost.example,,,', 'Nope Co,,X,nope.example/contact,,,', 'Active Co,,X,www.active.example,,,'
++  ));
++  assert.equal(res.imported, 0);
++  assert.equal(res.suppressed, 2);
++  assert.equal(res.skipped, 3);
++});
++
++test('protected prospects are recorded in the Suppression List and stay blocked after row deletion', () => {
++  const env = load({ prospects: [{ Business: 'Grace Church', City: 'Sebring', Website: 'grace.example', Status: 'Archived' }] });
++  env.ctx.importProspectsFromCsv_(csv());
++  env.ctx.importProspectsFromCsv_(csv('Someone New,,Sebring,new.example,,,'));
++  const supp = env.sheets['Suppression List'].data;
++  assert.equal(supp[0][1], 'Business');
++  assert.equal(supp.length, 2, 'one suppression row, not duplicated on the second import');
++  assert.equal(supp[1][3], 'grace.example');
++  // Owner deletes the archived row from Prospects:
++  env.sheets.Prospects.data.splice(1, 1);
++  const res = env.ctx.importProspectsFromCsv_(csv('Grace Church,,Sebring,https://grace.example,,,'));
++  assert.equal(res.imported, 0);
++  assert.equal(res.suppressed, 1);
++});
++
++test('manually added Suppression List rows (e.g. phone opt-out) are honoured', () => {
++  const env = load({ suppression: [
++    ['Added', 'Business', 'City', 'Website Domain', 'Email', 'Phone', 'Reason', 'Source'],
++    ['2026-12-01', '', '', '', '', '8635550199', 'Asked not to be contacted', 'Owner']
++  ] });
++  const res = env.ctx.importProspectsFromCsv_(csv('Fresh Biz,,Sebring,fresh.example,,,863.555.0199'));
++  assert.equal(res.imported, 0);
++  assert.equal(res.suppressed, 1);
++});
++
++test('genuinely new prospects still import; same-name businesses in other cities are distinct', () => {
++  const env = load({ prospects: [{ Business: 'First Baptist Church', City: 'Sebring', Status: 'Archived' }] });
++  const res = env.ctx.importProspectsFromCsv_(csv(
++    'First Baptist Church,Churches,Avon Park,fbcap.example,,,',
++    'Brand New Dental,Dentists,Sebring,brandnew.example,,,',
++    'Brand New Dental,Dentists,Sebring,https://brandnew.example,,,'
++  ));
++  assert.equal(res.imported, 2, 'in-batch duplicate skipped');
++  assert.equal(res.suppressed, 0);
++});
++
++test('shared contact email/phone does not make two organisations duplicates', () => {
++  const env = load({ prospects: [{ Business: 'Church A', City: 'Lake Placid', Website: 'a.example', Email: 'pastor@x.example', Status: 'New' }] });
++  const res = env.ctx.importProspectsFromCsv_(csv('Church B,,Lake Placid,b.example,,pastor@x.example,'));
++  assert.equal(res.imported, 1);
++});
++
++test('read-only reconciliation writes nothing', () => {
++  const env = load({ prospects: [
++    { Business: 'In Crm', City: 'X', Website: 'in.example', Status: 'New' },
++    { Business: 'Gone', City: 'X', Website: 'gone.example', Status: 'Do Not Contact' }
++  ] });
++  const report = env.ctx.reconcileProspectsCsv_(csv('In Crm,,X,in.example,,,', 'Gone,,X,gone.example,,,', 'Missing Biz,,X,missing.example,,,'));
++  assert.deepEqual({ ...report, missingBusinesses: [...report.missingBusinesses] },
++    { ok: true, csvRows: 3, inCrm: 1, suppressed: 1, missing: 1, missingBusinesses: ['Missing Biz'] });
++  assert.equal(env.sheets['Suppression List'], undefined, 'no sheet created');
++  assert.equal(env.rowsOf().length, 2);
++});
++
++test('sync off switch', () => {
++  assert.equal(load({ props: { PROSPECT_SYNC_DISABLED: 'true' } }).ctx.isProspectSyncDisabled_(), true);
++  assert.equal(load().ctx.isProspectSyncDisabled_(), false);
++});
++
++test('current outreach/prospects.csv imports cleanly into an empty CRM, then fully dedupes', () => {
++  const env = load();
++  const text = fs.readFileSync('outreach/prospects.csv', 'utf8');
++  const first = env.ctx.importProspectsFromCsv_(text);
++  assert.equal(first.imported, 40, 'every row, including two churches that share one contact email');
++  const second = env.ctx.importProspectsFromCsv_(text);
++  assert.equal(second.imported, 0);
++});
+diff --git a/tests/github_sync_dryrun.js b/tests/github_sync_dryrun.js
+index b13945f..38f60a8 100644
+--- a/tests/github_sync_dryrun.js
++++ b/tests/github_sync_dryrun.js
+@@ -184,7 +184,7 @@ global.HtmlService = { createHtmlOutput: function () { return { setWidth: functi
+ // ---------------------------------------------------------------------------
+ 
+ const FILES = [
+-  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs',
++  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs', 'CRM_Suppression.gs',
+   'CRM_Actions.gs', 'CRM_Sync.gs', 'CRM_Audits.gs', 'CRM_Outreach.gs', 'CRM_OutreachWorkflow.gs',
+   'CRM_Scoring.gs', 'CRM_CommandCenter.gs', 'CRM_Analytics.gs', 'CRM_Health.gs',
+   'CRM_Automation.gs', 'CRM_NextAction.gs'
+diff --git a/tests/manual_audit_dryrun.js b/tests/manual_audit_dryrun.js
+index 39682ec..b8bd579 100644
+--- a/tests/manual_audit_dryrun.js
++++ b/tests/manual_audit_dryrun.js
+@@ -187,7 +187,7 @@ global.HtmlService = { createHtmlOutput: function () { return { setWidth: functi
+ // ---------------------------------------------------------------------------
+ 
+ const FILES = [
+-  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs',
++  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs', 'CRM_Suppression.gs',
+   'CRM_Actions.gs', 'CRM_Sync.gs', 'CRM_Audits.gs', 'CRM_Outreach.gs', 'CRM_OutreachWorkflow.gs',
+   'CRM_Scoring.gs', 'CRM_CommandCenter.gs', 'CRM_Analytics.gs', 'CRM_Health.gs',
+   'CRM_Automation.gs', 'CRM_NextAction.gs'
+diff --git a/tests/prospect_lifecycle_dryrun.js b/tests/prospect_lifecycle_dryrun.js
+index b29afc7..7a06349 100644
+--- a/tests/prospect_lifecycle_dryrun.js
++++ b/tests/prospect_lifecycle_dryrun.js
+@@ -221,7 +221,7 @@ global.HtmlService = { createHtmlOutput: function () { return { setWidth: functi
+ // ---------------------------------------------------------------------------
+ 
+ const FILES = [
+-  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs',
++  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs', 'CRM_Suppression.gs',
+   'CRM_Actions.gs', 'CRM_Sync.gs', 'CRM_Audits.gs', 'CRM_Outreach.gs', 'CRM_OutreachWorkflow.gs',
+   'CRM_Scoring.gs', 'CRM_CommandCenter.gs', 'CRM_Analytics.gs', 'CRM_Health.gs',
+   'CRM_Automation.gs', 'CRM_NextAction.gs', 'CRM_OutreachAutomation.gs'
+diff --git a/tests/rcs_prospect_exclusion_dryrun.js b/tests/rcs_prospect_exclusion_dryrun.js
+index 30cfb15..e399621 100644
+--- a/tests/rcs_prospect_exclusion_dryrun.js
++++ b/tests/rcs_prospect_exclusion_dryrun.js
+@@ -172,7 +172,7 @@ global.HtmlService = { createHtmlOutput: function () { return { setWidth: functi
+ // ---------------------------------------------------------------------------
+ 
+ const FILES = [
+-  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs',
++  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs', 'CRM_Suppression.gs',
+   'CRM_Actions.gs', 'CRM_Sync.gs', 'CRM_Audits.gs', 'CRM_Outreach.gs', 'CRM_OutreachWorkflow.gs',
+   'CRM_Scoring.gs', 'CRM_CommandCenter.gs', 'CRM_Analytics.gs', 'CRM_Health.gs',
+   'CRM_Automation.gs', 'CRM_NextAction.gs'
+diff --git a/tests/revenue_command_center_dryrun.js b/tests/revenue_command_center_dryrun.js
+index 801e5d6..1150dfa 100644
+--- a/tests/revenue_command_center_dryrun.js
++++ b/tests/revenue_command_center_dryrun.js
+@@ -121,7 +121,7 @@ global.Logger = { log: function () {} };
+ global.HtmlService = { createHtmlOutput: function () { return { setWidth: function () { return this; }, setHeight: function () { return this; } }; } };
+ 
+ const FILES = [
+-  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs',
++  'CRM_Builder.gs', 'CRM_Settings.gs', 'Code.gs', 'CRM_Dashboard.gs', 'CRM_Import.gs', 'CRM_Suppression.gs',
+   'CRM_Actions.gs', 'CRM_Sync.gs', 'CRM_Audits.gs', 'CRM_Outreach.gs', 'CRM_OutreachWorkflow.gs',
+   'CRM_Scoring.gs', 'CRM_CommandCenter.gs', 'CRM_Analytics.gs', 'CRM_Health.gs',
+   'CRM_Automation.gs', 'CRM_NextAction.gs', 'CRM_OutreachAutomation.gs'

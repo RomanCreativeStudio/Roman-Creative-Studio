@@ -164,6 +164,12 @@ function runProspectsSync_(interactive) {
 
   ensureSyncStatusBlock_(settingsSheet);
 
+  // CRM_Suppression.gs off switch, checked before any GitHub request.
+  if (typeof isProspectSyncDisabled_ === 'function' && isProspectSyncDisabled_()) {
+    reportSyncResult_(interactive, PROSPECT_SYNC_DISABLED_MESSAGE);
+    return;
+  }
+
   const shaResult = getLatestProspectsCommitSha_();
   if (!shaResult.ok) {
     reportSyncResult_(interactive, 'Sync failed: ' + shaResult.message);
@@ -195,6 +201,7 @@ function runProspectsSync_(interactive) {
 
   let summary = 'Imported: ' + importResult.imported +
     '\nSkipped (duplicates): ' + importResult.skipped +
+    (importResult.suppressed ? '\n  of which protected (archived / Do Not Contact / closed): ' + importResult.suppressed : '') +
     '\nErrors: ' + importResult.errors +
     '\nLast Sync: ' + formatSyncTimestamp_();
   if (importResult.errorMessages && importResult.errorMessages.length) {
