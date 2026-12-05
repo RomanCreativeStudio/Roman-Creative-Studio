@@ -137,7 +137,7 @@ Knowledge Base
 
 ## Section 6: Hosting & Infrastructure
 
-**Current Stack:** GitHub Pages / `romancreativestudio.co` / SSL auto-provision / GitHub CDN (Fastly)
+**Designated production hosting:** Cloudflare / `romancreativestudio.co` (owner-confirmed December 5, 2026). GitHub is source control. Cloudflare project, origin, TLS and deployment configuration require independent verification; legacy provider references are not current deployment instructions.
 
 | Tier | Provider | Notes |
 |------|----------|-------|
