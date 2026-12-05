@@ -16,6 +16,19 @@ import { PUBLIC_ROOT_FILES, PUBLIC_DIRS, PUBLIC_BRAND_FILES, isInternalPath } fr
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, process.argv[2] || 'dist');
 
+// Containment self-check: refuse to build a tree that would deploy without
+// the controls that keep internal files private (so a careless revert fails
+// the Cloudflare build instead of shipping an exposing deployment).
+const read = (rel) => { try { return fs.readFileSync(path.join(root, rel), 'utf8'); } catch (_) { return ''; } };
+const missing = [];
+if (!/isInternalPath/.test(read('functions/_middleware.js'))) missing.push('functions/_middleware.js (edge block of internal paths)');
+if (!['/outreach/', '/agency/', '/crm/'].every((p) => read('src/site-policy.js').includes(`'${p}'`))) missing.push('src/site-policy.js internal prefixes');
+if (!/"directory"\s*:\s*"\.\/dist"/.test(read('wrangler.jsonc'))) missing.push('wrangler.jsonc assets.directory "./dist" (rcs-1 Worker)');
+if (missing.length && process.env.ALLOW_UNSAFE_BUILD !== 'true') {
+  console.error('Refusing to build: containment controls missing:\n  ' + missing.join('\n  '));
+  process.exit(1);
+}
+
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 

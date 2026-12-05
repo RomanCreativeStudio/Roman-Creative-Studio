@@ -24,11 +24,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # rollback-guard tests inspect older commits
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Unit, CRM and link tests
         run: npm test
+      - name: Containment present (this commit is a safe rollback target)
+        run: node scripts/rollback-guard.mjs HEAD
       - name: Public build contains no internal files
         run: npm run build
       - name: Install Playwright Chromium
