@@ -8,8 +8,11 @@
  * Automated Outreach Preparation Engine (+ Sprint 13B batch preparation)
  * ---------------------------------------------------------------------------
  * Builds/updates the Roman Creative Studio CRM inside the Google Sheet this
- * script is bound to. Container-bound script only — no Web App, API
- * executable, Add-on, or Library deployment required or used anywhere here.
+ * script is bound to. Container-bound script. The one exception is the
+ * optional Website Inquiry Intake (CRM_Inquiries.gs, Reconstruction Phase 00),
+ * which receives website form submissions only once the owner deploys this
+ * project as a Web App; everything else needs no Web App, API executable,
+ * Add-on, or Library deployment.
  *
  * File layout:
  *   Code.gs               - menu, buildRCSCRM() orchestrator, shared sheet/format helpers
@@ -44,6 +47,9 @@
  *                           Tavily research + the existing Website Audit +
  *                           Gemini analysis, saved to Prospects as
  *                           READY_FOR_REVIEW
+ *   CRM_Inquiries.gs      - Website Inquiry Intake: doPost endpoint that appends
+ *                           website contact/booking/newsletter submissions to an
+ *                           Inquiries sheet (append-only; Web App deployment required)
  *
  * Safe to run repeatedly: sheets, headers, and Settings values are only
  * ever added when missing — existing row data is never overwritten or

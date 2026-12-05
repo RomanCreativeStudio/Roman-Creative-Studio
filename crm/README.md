@@ -24,6 +24,7 @@ A Google Apps Script, split across sixteen files, that builds/updates the Roman 
 | [`CRM_Health.gs`](./CRM_Health.gs) | *(Sprint 10)* CRM Health Audit — a single read-only report covering data completeness, likely duplicate prospects, consistency against Settings, pipeline integrity, staleness, and a deterministic 0-100 CRM Health Score. Never writes anything. |
 | [`CRM_Automation.gs`](./CRM_Automation.gs) | *(Sprint 11)* Automation & Daily Maintenance — a read-only Daily CRM Maintenance report, an Automation Status view, and an optional installable daily trigger to run the report unattended. Never edits a Prospect/Proposal/Client/Revenue record. |
 | [`CRM_NextAction.gs`](./CRM_NextAction.gs) | *(Sprint 12)* Next-Action Engine — a single, read-only, 7-priority-tier ranked "what should I act on next?" report across Prospects/Meetings/Proposals/Clients. Reuses Sprint 7's Lead Score as-is; never writes anything. |
+| [`CRM_Inquiries.gs`](./CRM_Inquiries.gs) | *(Reconstruction Phase 00)* Website Inquiry Intake — `doPost` web-app endpoint that receives contact messages, appointment requests and newsletter sign-ups from the website's `/api/inquiry` Cloudflare Pages Function and appends them to an **Inquiries** sheet. Append-only; never touches Prospects or any other sheet. Inactive until deployed as a Web App (see below). |
 
 Apps Script shares one global scope across every `.gs` file in a project (no imports/exports needed — a function or `const` defined in one file is callable/readable from any other), so this split is purely for readability; functionally it behaves as one script.
 
@@ -477,6 +478,30 @@ Each score is rounded and floored at 0. **A denominator of zero (nothing to eval
 **Follow Ups sheet — inspected, deliberately not used as a data source.** No existing CRM feature (Import, Actions, Sync, Command Center, Analytics, Health, or Automation) has ever written a row to it — only the Dashboard's static `Follow Ups Due` formula reads it — and Prospects.Next Follow Up is the one live follow-up mechanism every other sprint already relies on. Building a second, parallel read path for a sheet nothing populates would itself be the kind of invented feature this sprint's anti-fabrication rule forbids, so it was left alone.
 
 **Doesn't depend on the active sheet or a selection**, same as Daily Command Center, Pipeline Intelligence, and CRM Health.
+
+## Website Inquiry Intake (Reconstruction Phase 00)
+
+**What it does.** The website's contact form, booking (appointment request) form and blog newsletter form post to `/api/inquiry`, a Cloudflare Pages Function (`functions/api/inquiry.js`). After validating the submission server-side, the Function forwards it to this CRM's `doPost` (in `CRM_Inquiries.gs`), which appends one row to the **Inquiries** sheet (created automatically on first use). The website shows a success message **only** after this script replies `{ ok: true }`; any other outcome shows the visitor an error saying their message was not sent, plus the fallback email address.
+
+**Inquiries sheet columns:** Received, Submission ID, Type (`contact` / `booking` / `newsletter`), Status (`New` or `Appointment Requested`), First Name, Last Name, Email, Phone, Organization, Org Type, Budget, Website, Message / Goal, Preferred Date, Preferred Time, Time Zone, Marketing Consent (`Yes`/`No`), Consent Text (the exact wording the person agreed to), Consent Version, Consent Recorded, Source Page, Owner Notes.
+
+**Booking requests are requests, not appointments.** The visitor is told their call is not booked until they get a confirmation email. The owner confirms a time manually and, if they want, adds it to the **Meetings** sheet. Nothing is written to Meetings automatically.
+
+**Safety.** The script checks a shared secret on every request. It is append-only (never edits Prospects or any other sheet), safe to retry (a repeated Submission ID isn't duplicated), and neutralises spreadsheet-formula injection. It sends **no email to the person who submitted the form**. The optional owner notification goes only to the address in `INQUIRY_NOTIFY_EMAIL`.
+
+**One-time setup (owner):**
+
+1. Add a script file named **CRM_Inquiries** to the CRM's Apps Script project and paste in `CRM_Inquiries.gs`.
+2. **Project Settings → Script Properties → Add property:**
+   - `INQUIRY_WEBHOOK_SECRET`: a random string of at least 32 characters (for example from a password manager). The same value goes into Cloudflare as `CRM_WEBHOOK_SECRET`. Never put it in code or commit it.
+   - `INQUIRY_NOTIFY_EMAIL` *(optional)*: the owner's address, for an internal "new inquiry" notice.
+3. **Deploy → New deployment → Web app.** Set *Execute as:* **Me** and *Who has access:* **Anyone**. The URL accepts nothing without the secret. Authorise the requested scopes: spreadsheet access, plus "send email as you" only if the notification is used.
+4. Copy the **Web app URL** (`https://script.google.com/macros/s/…/exec`). Set it in Cloudflare Pages as the secret `CRM_WEBHOOK_URL`, and the secret from step 2 as `CRM_WEBHOOK_SECRET`. See `docs/reconstruction/DEPLOYMENT.md`.
+5. Check it: opening the Web app URL in a browser returns `{"ok":true,"service":"rcs-crm-inquiry-intake"}`. Then send one test inquiry from the Cloudflare preview URL and confirm the row appears.
+
+When you update `CRM_Inquiries.gs` later, use **Deploy → Manage deployments → Edit → New version**. That keeps the same URL. A *new deployment* creates a new URL, which would have to be updated in Cloudflare.
+
+**Note on GitHub Sync (`CRM_Sync.gs`).** Sync downloads `outreach/prospects.csv` from this **public** repository without authentication. If the repository is made private, or the prospect file moves to a private repository (recommended in `docs/reconstruction/PHASE-00-REPORT.md`), Sync needs a GitHub token with read-only access to that repository. Store it in a Script Property rather than in the `GITHUB_TOKEN` constant in the source code. That change is listed as a follow-up and has **not** been made yet, so Sync behaves exactly as before.
 
 ## Safety / idempotency
 
