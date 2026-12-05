@@ -1,0 +1,19 @@
+{
+  "name": "roman-creative-studio-site",
+  "private": true,
+  "description": "Roman Creative Studio website (static HTML/CSS/JS on Cloudflare Pages) with Pages Functions for inquiry delivery.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "build": "node scripts/build-public.mjs",
+    "test": "npm run test:unit && npm run test:crm && npm run test:links",
+    "test:unit": "node --test tests/inquiry.test.mjs tests/site-policy.test.mjs tests/crm_inquiries.test.mjs",
+    "test:crm": "node tests/sprint13_dryrun.js",
+    "test:links": "node scripts/check-links.mjs",
+    "test:e2e": "node --test tests/e2e/forms.e2e.mjs",
+    "verify": "node scripts/verify-deployment.mjs"
+  }
+}

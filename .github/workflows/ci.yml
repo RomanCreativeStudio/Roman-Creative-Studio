@@ -1,0 +1,37 @@
+name: CI
+
+# Hosting: production is served by Cloudflare Pages (Git integration).
+# This workflow only TESTS; it never deploys. It replaces the former
+# "Deploy to GitHub Pages" workflow (removed in reconstruction/phase-00;
+# see docs/reconstruction/DEPLOYMENT.md and git history for its contents).
+
+on:
+  push:
+    branches: [main, 'reconstruction/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit, CRM and link tests
+        run: npm test
+      - name: Public build contains no internal files
+        run: npm run build
+      - name: Install Playwright Chromium
+        run: npm install --no-save --no-audit --no-fund playwright@1.49.1 && npx playwright install --with-deps chromium
+      - name: End-to-end form tests
+        run: npm run test:e2e
