@@ -56,9 +56,7 @@ Until `CRM_WEBHOOK_URL` and `CRM_WEBHOOK_SECRET` are set, the forms **honestly f
 
 **Turnstile (free, optional but recommended):** Cloudflare dashboard → *Turnstile → Add widget* for `romancreativestudio.co` (+ the `pages.dev` host for previews). Put the **secret key** in `TURNSTILE_SECRET_KEY`. The **site key** is public by design: put it in `<meta name="rcs-turnstile-sitekey" content="…">` in `contact.html`, `book.html` and `blog.html`. The CSP in `_headers` already allows `challenges.cloudflare.com`.
 
-**Rate limiting:** the Function applies 5 submissions per 10 minutes per visitor (hashed IP). Without a binding, that counter is per-isolate (best effort). For a hard limit, add **one** of:
-- a KV namespace bound as `INQUIRY_KV` (Pages → Settings → Bindings), or
-- a Cloudflare WAF rate-limiting rule: *Security → WAF → Rate limiting rules*, matching `URI Path equals /api/inquiry`, 5 requests / 10 min / IP → Block. Available on the free plan (one rule).
+**Rate limiting:** the Function's own limit (5 per 10 minutes per hashed IP) is **best effort**. It is not consistent across Cloudflare isolates or locations, even with KV. Production protection comes from **Turnstile** plus a **WAF rate-limiting rule**. Exact settings, plan caveats and the reliability analysis are in [`RATE-LIMITING.md`](RATE-LIMITING.md) (requirements R1–R8).
 
 ---
 
@@ -77,17 +75,50 @@ Until `CRM_WEBHOOK_URL` and `CRM_WEBHOOK_SECRET` are set, the forms **honestly f
    ```
 6. Submit one real-path test inquiry on production and confirm it reaches the CRM.
 
-## 4. Rollback
+## 4. Rollback, without re-exposing internal files
+
+**Hazard:** every Cloudflare deployment built **before** the containment commits serves internal files: Pages deployments with the repo root as output, and `rcs-1` versions without `wrangler.jsonc`. Today that is **every existing deployment**. A one-click "Rollback" to any of them, or a `git revert` of the merge, would re-open the exposure. Old deployments also stay reachable at their own `<hash>.roman-creative-studio.pages.dev` URLs even without a rollback.
+
+### 4.1 Zone-level guard that survives any rollback (owner, now, no merge needed)
+
+A **WAF custom rule** on the `romancreativestudio.co` zone runs before any Pages deployment or Worker version, so it keeps protecting the custom domain whichever deployment is live. *Security → WAF → Custom rules → Create rule*, action **Block**, expression:
+
+```
+(starts_with(lower(http.request.uri.path), "/agency/") or starts_with(lower(http.request.uri.path), "/docs/")
+ or starts_with(lower(http.request.uri.path), "/crm/") or starts_with(lower(http.request.uri.path), "/outreach/")
+ or starts_with(lower(http.request.uri.path), "/tests/") or starts_with(lower(http.request.uri.path), "/scripts/")
+ or starts_with(lower(http.request.uri.path), "/src/") or starts_with(lower(http.request.uri.path), "/functions/")
+ or starts_with(lower(http.request.uri.path), "/.git")
+ or lower(http.request.uri.path.extension) in {"md" "csv" "gs" "yml" "yaml" "toml" "jsonc" "mjs"}
+ or lower(http.request.uri.path) in {"/design-system.html" "/package.json" "/.dev.vars.example"
+   "/assets/brand/invoice-template.html" "/assets/brand/letterhead.html" "/assets/brand/proposal-template.html"
+   "/assets/brand/email-signature.html" "/assets/brand/brand-kit-index.html"
+   "/assets/brand/social-templates.svg" "/assets/brand/business-card.svg"})
+```
+
+Before saving, use the expression builder's preview and test that `/outreach/prospects.csv` is matched and `/contact.html` and `/assets/js/main.js` are not. The rule covers the custom domain only, not `*.pages.dev` or `*.workers.dev`. For those, use the Pages **Access policy** and turn off `rcs-1`'s `workers.dev` URL (`PRIVATIZATION-PLAN.md` §5).
+
+### 4.2 Safe-rollback procedure
+
+1. Identify the commit of the target deployment (Pages → *Deployments*, or Workers → *Deployments*).
+2. Run `node scripts/rollback-guard.mjs <commit>`. **SAFE** means the containment controls are in that tree. **UNSAFE** means **do not roll back to it**.
+3. If no SAFE deployment exists to roll back to, **roll forward** instead: revert the specific bad commit(s) on a branch, push, and let Cloudflare build. Never revert the containment commits (`bd69b45` edge middleware/policy/headers, `f00f4d4` `rcs-1` config, and later commits that change those files).
+4. After any rollback, run `node scripts/verify-deployment.mjs <url>` and check the internal-path 404s.
+
+### 4.3 Built-in tripwires
+- `scripts/build-public.mjs` **refuses to build** if the middleware, site policy or `wrangler.jsonc` `./dist` setting is missing. With the recommended Pages build command, and the `rcs-1` custom build, a revert that drops containment **fails the Cloudflare build** instead of deploying. (Override for emergencies only: `ALLOW_UNSAFE_BUILD=true`.)
+- CI runs `rollback-guard.mjs HEAD`, so a branch that removes containment goes red. CI does not block Cloudflare's own deploys; the build-script tripwire does.
+
+### 4.4 Rollback table
 
 | Situation | Action | Time |
 |---|---|---|
-| Bad production deploy | Cloudflare → *Workers & Pages → roman-creative-studio → Deployments* → pick the last good production deployment → **⋯ → Rollback to this deployment**. Instant; no Git change needed. | < 1 min |
-| Need the code reverted too | `git revert <merge-commit>` on a branch → PR → merge. Cloudflare redeploys automatically. | minutes |
-| Forms misbehaving but site fine | Remove `CRM_WEBHOOK_URL` in Pages settings and redeploy. Forms then fail honestly with the fallback email while the issue is investigated. | minutes |
-| CRM intake misbehaving | Apps Script → *Deploy → Manage deployments* → archive the Web App deployment (the URL stops accepting). No CRM data is touched. | < 1 min |
-| Middleware blocks something it shouldn't | Edit `src/site-policy.js`, or as an emergency, roll back the deployment (row 1). | minutes |
-
-Every change on this branch is an ordinary Git commit, so each one is reviewable and individually revertible.
+| Bad production deploy | Pages → *Deployments* → choose a deployment whose commit passes `rollback-guard` → **⋯ → Rollback to this deployment** | < 1 min |
+| No SAFE deployment to roll back to | Roll forward: revert the bad commit (not the containment commits) → PR → merge | minutes |
+| Forms misbehaving, site fine | Remove `CRM_WEBHOOK_URL` in Pages Production variables and redeploy. Forms fail honestly with the fallback email | minutes |
+| CRM intake misbehaving | Apps Script → *Deploy → Manage deployments* → archive the Web App deployment. No CRM data is touched | < 1 min |
+| Middleware blocks a legitimate public file | Fix `src/site-policy.js` and roll forward; don't roll back to an unsafe deployment | minutes |
+| Old exposing deployments still reachable by hash URL | Pages Access policy now; deleting those deployments needs approval | — |
 
 ## 5. History: removed GitHub Pages workflow
 

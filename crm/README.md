@@ -25,6 +25,7 @@ A Google Apps Script, split across sixteen files, that builds/updates the Roman 
 | [`CRM_Automation.gs`](./CRM_Automation.gs) | *(Sprint 11)* Automation & Daily Maintenance — a read-only Daily CRM Maintenance report, an Automation Status view, and an optional installable daily trigger to run the report unattended. Never edits a Prospect/Proposal/Client/Revenue record. |
 | [`CRM_NextAction.gs`](./CRM_NextAction.gs) | *(Sprint 12)* Next-Action Engine — a single, read-only, 7-priority-tier ranked "what should I act on next?" report across Prospects/Meetings/Proposals/Clients. Reuses Sprint 7's Lead Score as-is; never writes anything. |
 | [`CRM_Inquiries.gs`](./CRM_Inquiries.gs) | *(Reconstruction Phase 00)* Website Inquiry Intake — `doPost` web-app endpoint that receives contact messages, appointment requests and newsletter sign-ups from the website's `/api/inquiry` Cloudflare Pages Function and appends them to an **Inquiries** sheet. Append-only; never touches Prospects or any other sheet. Inactive until deployed as a Web App (see below). |
+| [`CRM_Suppression.gs`](./CRM_Suppression.gs) | *(Reconstruction Phase 00)* Import guard + **Suppression List**. Every import path (Import Prospects…, Sync, Auto Sync) skips duplicates by website domain or business name + city, and never re-imports a prospect that is Archived, Do Not Contact or Closed (matched by domain, name + city, email or phone), even after its row is deleted. Adds the `PROSPECT_SYNC_DISABLED` off switch and the read-only `reconcileProspectsCsvFromGithub()` migration check. Append-only. |
 
 Apps Script shares one global scope across every `.gs` file in a project (no imports/exports needed — a function or `const` defined in one file is callable/readable from any other), so this split is purely for readability; functionally it behaves as one script.
 
@@ -479,11 +480,25 @@ Each score is rounded and floored at 0. **A denominator of zero (nothing to eval
 
 **Doesn't depend on the active sheet or a selection**, same as Daily Command Center, Pipeline Intelligence, and CRM Health.
 
+## Import Guard & Suppression List (Reconstruction Phase 00)
+
+`CRM_Suppression.gs` adds three protections to `importProspectsFromCsv_`, which the import dialog, Sync and Auto Sync all use. The hook is guarded with `typeof`, so the CRM still works if the file is missing.
+
+1. **Wider duplicate matching.** A CSV row matching an existing prospect's website domain (`https://www.x.com/` = `x.com`) or normalised name + city (`Chen Dental, PLLC` = `Chen Dental`) is skipped as a duplicate.
+2. **Protected prospects are never re-imported.** If a row matches, by domain, name + city, **email or phone**, a prospect whose Status is Archived, Do Not Contact, Closed — Lost or Closed — Not Interested (or that has an Archived Date), it is skipped and reported as *protected*. Email and phone only protect; they never make two different organisations duplicates.
+3. **Suppression List sheet.** Created on first import. Before each import it is topped up (append-only) with every protected prospect, so they stay blocked even if their Prospects row is later deleted. You may add rows by hand, for example a phone opt-out: fill in any of Business/City, Website Domain, Email or Phone. Removing a row is a deliberate decision, because that is how opt-outs are honoured.
+
+**Off switch for GitHub Sync:** Script Property `PROSPECT_SYNC_DISABLED` = `true` makes *Sync Prospects* and Auto Sync stop before contacting GitHub.
+
+**Migration check (read-only):** run `reconcileProspectsCsvFromGithub` from the Apps Script editor. *View → Logs* shows how many rows of `outreach/prospects.csv` are already in the CRM, protected, or missing. It writes nothing. See `docs/reconstruction/PROSPECT-DATA-MIGRATION.md`.
+
+**Install:** add a script file **CRM_Suppression** with this file's contents, and update **CRM_Import** and **CRM_Sync** from this folder. If your Apps Script runs the `crm/revenue-automation` version, apply `docs/reconstruction/patches/crm-revenue-automation-suppression.patch` to that version instead.
+
 ## Website Inquiry Intake (Reconstruction Phase 00)
 
 **What it does.** The website's contact form, booking (appointment request) form and blog newsletter form post to `/api/inquiry`, a Cloudflare Pages Function (`functions/api/inquiry.js`). After validating the submission server-side, the Function forwards it to this CRM's `doPost` (in `CRM_Inquiries.gs`), which appends one row to the **Inquiries** sheet (created automatically on first use). The website shows a success message **only** after this script replies `{ ok: true }`; any other outcome shows the visitor an error saying their message was not sent, plus the fallback email address.
 
-**Inquiries sheet columns:** Received, Submission ID, Type (`contact` / `booking` / `newsletter`), Status (`New` or `Appointment Requested`), First Name, Last Name, Email, Phone, Organization, Org Type, Budget, Website, Message / Goal, Preferred Date, Preferred Time, Time Zone, Marketing Consent (`Yes`/`No`), Consent Text (the exact wording the person agreed to), Consent Version, Consent Recorded, Source Page, Owner Notes.
+**Inquiries sheet columns:** Received, Submission ID, Type (`contact` / `booking` / `newsletter`), Status (`New` or `Appointment Requested`), First Name, Last Name, Email, Phone, Organization, Org Type, Budget, Website, Message / Goal, Preferred Date, Preferred Time, Time Zone, Marketing Consent (`Yes`/`No`), Consent Text (the exact wording the person agreed to), Consent Version, Consent Recorded, Source Page, Owner Notes, SMS Consent (always "No (not collected)": no form asks for text-message consent; see `docs/reconstruction/SMS-CONSENT.md`).
 
 **Booking requests are requests, not appointments.** The visitor is told their call is not booked until they get a confirmation email. The owner confirms a time manually and, if they want, adds it to the **Meetings** sheet. Nothing is written to Meetings automatically.
 

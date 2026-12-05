@@ -94,5 +94,30 @@ No working feature was rebuilt. The CRM's existing modules, menu and sheets are 
 4. Owner approval → PR `reconstruction/phase-00` → `main` → merge → production verification (`--production`).
 5. Change the Pages build to `node scripts/build-public.mjs` → `dist`.
 6. Decide repo visibility / private-docs split (blocker 4). If CRM Sync must read a private repo, move `GITHUB_TOKEN` from the `CRM_Sync.gs` constant to a Script Property (small follow-up PR).
-7. Content follow-ups: review the privacy-policy additions; soften "never sold or shared" on the contact form to "never sold" (form data is processed by Cloudflare and Google as service providers); reconcile the budget ranges with pricing, reconcile response-time promises, update the © year, add nav to the resource guides, and add the $997 offer once defined.
+7. Content follow-ups (**pricing, offer and budget-range changes deferred until Phase 01 commercial validation**): review the privacy-policy additions; soften "never sold or shared" on the contact form to "never sold" (form data is processed by Cloudflare and Google as service providers); reconcile response-time promises (budget ranges vs pricing: Phase 01), reconcile response-time promises, update the © year, add nav to the resource guides, and add the $997 offer once defined.
 8. Choose and connect a scheduler for confirmed bookings.
+
+
+---
+
+## Addendum: Phase 00 security containment round (2026-12-05)
+
+Owner direction: prioritise containment; no merge, deploy, deletion, history rewrite or purchase. Pricing unchanged until Phase 01.
+
+| # | Request | Outcome | Where |
+|---|---|---|---|
+| 1 | Privatization and public/private separation plan with Cloudflare continuity | Plan written. Stage A: make the existing repo private (reversible; no deletion or history rewrite). Stage B: optional audience split into a new private `rcs-internal`. The only runtime dependency on the repo being public is CRM GitHub Sync. Cloudflare Pages and Workers Builds keep working through the Cloudflare GitHub App | `PRIVATIZATION-PLAN.md` |
+| 2 | Every dependency on `outreach/prospects.csv`, plus a migration away from GitHub | Full dependency inventory; 8-step migration with a **read-only** reconciliation function and a sync off switch; file removal from `main` only with approval | `PROSPECT-DATA-MIGRATION.md`, `crm/CRM_Suppression.gs` |
+| 3 | Sync must not reintroduce archived or disqualified prospects | **Fixed.** Exact-text dedupe could re-import Archived/DNC/Closed prospects under a variant website or name, or after row deletion. New import guard + permanent Suppression List; "Archived" status now also excluded in revenue automation. 10 new tests; also verified against `crm/revenue-automation`'s 7 suites (patch provided) | `crm/CRM_Suppression.gs`, `crm/CRM_Import.gs`, `crm/CRM_Sync.gs`, `crm/CRM_RevenueAutomation.gs` |
+| 4 | SMS consent separate from marketing consent | No SMS exists anywhere. Records now state `sms: false` / "SMS Consent: No (not collected)", and owner notices say "call or email only". TCPA, FCC revocation, Florida FTSA, DNC and A2P 10DLC requirements documented, with a separate-opt-in design for later | `SMS-CONSENT.md`, `src/inquiry-core.js`, `crm/CRM_Inquiries.gs` |
+| 5 | Rate-limit reliability across isolates | **Not reliable on its own** (memory is per isolate; KV is eventually consistent and non-atomic). Fixed a real bug: a KV or binding error (e.g. exhausted KV write quota) failed every submission; it now degrades to memory. Production requires Turnstile + a WAF rule (R1–R8) | `RATE-LIMITING.md`, `src/inquiry-core.js` |
+| 6 | Rollback must not restore an exposing deployment | Every existing deployment is unsafe. Added `scripts/rollback-guard.mjs` (SAFE/UNSAFE per commit); the build now **refuses to run** without containment; CI checks containment; a zone-level WAF custom rule (survives any rollback) and the Pages Access policy are documented | `DEPLOYMENT.md` §4, `scripts/rollback-guard.mjs`, `scripts/build-public.mjs` |
+| 7 | Staging CRM integration + live acceptance checklist | Blank-sheet staging CRM (no prospect data copied), Preview-only Cloudflare variables, 17 preview tests, 5 suppression tests, 6 production tests, sign-off | `STAGING-AND-ACCEPTANCE.md` |
+| 8 | Pricing unchanged | Confirmed: `pricing.html` differs from `main` only in cache-busting `?v=` asset URLs; contact-form budget ranges unchanged | — |
+
+**Tests after this round:** 46 unit tests, CRM regression 161/161, end-to-end 10/10, link check clean, build tripwire verified.
+
+**Owner actions that contain the website side without any merge:**
+1. Add the WAF custom rule (`DEPLOYMENT.md` §4.1).
+2. Enable the Pages Access policy.
+3. Turn off `rcs-1`'s `workers.dev` URL if the Worker is unused.
