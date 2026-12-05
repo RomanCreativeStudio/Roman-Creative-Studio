@@ -1,5 +1,7 @@
 # Roman Creative Studio — Technical Audit Report
 
+> Historical June 2026 audit. Hosting references below describe the prior documented architecture. As of December 5, 2026, the owner designates Cloudflare as production hosting; actual deployment settings remain to be verified. See root README for current infrastructure status.
+
 **Audit Date:** June 2026  
 **Auditor:** Lead Software Architect / AOS v1.0 Initiative  
 **Scope:** Full repository audit prior to AOS expansion
